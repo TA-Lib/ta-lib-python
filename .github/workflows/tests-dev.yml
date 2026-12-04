@@ -51,7 +51,7 @@ jobs:
         git -C ta-lib-c-src fetch -q --depth 1 origin ${{ steps.talib_c.outputs.sha }}
         git -C ta-lib-c-src checkout -q FETCH_HEAD
         cmake -S ta-lib-c-src -B ta-lib-c-build -DCMAKE_BUILD_TYPE=Release \
-              -DBUILD_DEV_TOOLS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/ta-lib-c"
+              -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$PWD/ta-lib-c"
         cmake --build ta-lib-c-build -j"$(nproc)"
         cmake --install ta-lib-c-build
 
