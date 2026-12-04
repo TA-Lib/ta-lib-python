@@ -121,6 +121,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_ADXR_OutRange(const TA_ADXR_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_ADXR_Advance(TA_ADXR_Stream* stream)
 
+    ctypedef struct TA_ALLIGATOR_Stream:
+        pass
+    TA_RetCode TA_ALLIGATOR_OpenAndFill(TA_ALLIGATOR_Stream** stream, const double* inHigh, const double* inLow, int historyLen, int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, int* outBegIdx, int* outNBElement, double* outJaw, double* outTeeth, double* outLips)
+    TA_RetCode TA_ALLIGATOR_Open(TA_ALLIGATOR_Stream** stream, const double* inHigh, const double* inLow, int historyLen, int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, double* outJaw, double* outTeeth, double* outLips)
+    TA_RetCode TA_ALLIGATOR_Update(TA_ALLIGATOR_Stream* stream, double inHigh, double inLow, double* outJaw, double* outTeeth, double* outLips)
+    TA_RetCode TA_ALLIGATOR_Peek(const TA_ALLIGATOR_Stream* stream, double inHigh, double inLow, double* outJaw, double* outTeeth, double* outLips)
+    TA_RetCode TA_ALLIGATOR_Value(const TA_ALLIGATOR_Stream* stream, double* outJaw, double* outTeeth, double* outLips)
+    TA_RetCode TA_ALLIGATOR_Clone(const TA_ALLIGATOR_Stream* stream, TA_ALLIGATOR_Stream** clone)
+    TA_RetCode TA_ALLIGATOR_Close(TA_ALLIGATOR_Stream* stream)
+    TA_RetCode TA_ALLIGATOR_OutRange(const TA_ALLIGATOR_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_ALLIGATOR_Advance(TA_ALLIGATOR_Stream* stream)
+
     ctypedef struct TA_ALMA_Stream:
         pass
     TA_RetCode TA_ALMA_OpenAndFill(TA_ALMA_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInSigma, double optInOffset, int* outBegIdx, int* outNBElement, double* outReal)
@@ -1045,6 +1057,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_CDLXSIDEGAP3METHODS_OutRange(const TA_CDLXSIDEGAP3METHODS_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_CDLXSIDEGAP3METHODS_Advance(TA_CDLXSIDEGAP3METHODS_Stream* stream)
 
+    ctypedef struct TA_CE_Stream:
+        pass
+    TA_RetCode TA_CE_OpenAndFill(TA_CE_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, int optInTimePeriod, double optInMultiplier, int* outBegIdx, int* outNBElement, double* outRealLong, double* outRealShort)
+    TA_RetCode TA_CE_Open(TA_CE_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, int optInTimePeriod, double optInMultiplier, double* outRealLong, double* outRealShort)
+    TA_RetCode TA_CE_Update(TA_CE_Stream* stream, double inHigh, double inLow, double inClose, double* outRealLong, double* outRealShort)
+    TA_RetCode TA_CE_Peek(const TA_CE_Stream* stream, double inHigh, double inLow, double inClose, double* outRealLong, double* outRealShort)
+    TA_RetCode TA_CE_Value(const TA_CE_Stream* stream, double* outRealLong, double* outRealShort)
+    TA_RetCode TA_CE_Clone(const TA_CE_Stream* stream, TA_CE_Stream** clone)
+    TA_RetCode TA_CE_Close(TA_CE_Stream* stream)
+    TA_RetCode TA_CE_OutRange(const TA_CE_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_CE_Advance(TA_CE_Stream* stream)
+
     ctypedef struct TA_CEIL_Stream:
         pass
     TA_RetCode TA_CEIL_OpenAndFill(TA_CEIL_Stream** stream, const double* inReal, int historyLen, int* outBegIdx, int* outNBElement, double* outReal)
@@ -1188,6 +1212,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_COSH_Close(TA_COSH_Stream* stream)
     TA_RetCode TA_COSH_OutRange(const TA_COSH_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_COSH_Advance(TA_COSH_Stream* stream)
+
+    ctypedef struct TA_CPR_Stream:
+        pass
+    TA_RetCode TA_CPR_OpenAndFill(TA_CPR_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, int* outBegIdx, int* outNBElement, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_CPR_Open(TA_CPR_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_CPR_Update(TA_CPR_Stream* stream, double inHigh, double inLow, double inClose, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_CPR_Peek(const TA_CPR_Stream* stream, double inHigh, double inLow, double inClose, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_CPR_Value(const TA_CPR_Stream* stream, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_CPR_Clone(const TA_CPR_Stream* stream, TA_CPR_Stream** clone)
+    TA_RetCode TA_CPR_Close(TA_CPR_Stream* stream)
+    TA_RetCode TA_CPR_OutRange(const TA_CPR_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_CPR_Advance(TA_CPR_Stream* stream)
 
     ctypedef struct TA_CRSI_Stream:
         pass
@@ -1440,6 +1476,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_FRAMA_Close(TA_FRAMA_Stream* stream)
     TA_RetCode TA_FRAMA_OutRange(const TA_FRAMA_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_FRAMA_Advance(TA_FRAMA_Stream* stream)
+
+    ctypedef struct TA_GATOR_Stream:
+        pass
+    TA_RetCode TA_GATOR_OpenAndFill(TA_GATOR_Stream** stream, const double* inHigh, const double* inLow, int historyLen, int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, int* outBegIdx, int* outNBElement, double* outUpper, double* outLower)
+    TA_RetCode TA_GATOR_Open(TA_GATOR_Stream** stream, const double* inHigh, const double* inLow, int historyLen, int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, double* outUpper, double* outLower)
+    TA_RetCode TA_GATOR_Update(TA_GATOR_Stream* stream, double inHigh, double inLow, double* outUpper, double* outLower)
+    TA_RetCode TA_GATOR_Peek(const TA_GATOR_Stream* stream, double inHigh, double inLow, double* outUpper, double* outLower)
+    TA_RetCode TA_GATOR_Value(const TA_GATOR_Stream* stream, double* outUpper, double* outLower)
+    TA_RetCode TA_GATOR_Clone(const TA_GATOR_Stream* stream, TA_GATOR_Stream** clone)
+    TA_RetCode TA_GATOR_Close(TA_GATOR_Stream* stream)
+    TA_RetCode TA_GATOR_OutRange(const TA_GATOR_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_GATOR_Advance(TA_GATOR_Stream* stream)
 
     ctypedef struct TA_HA_Stream:
         pass
@@ -1776,6 +1824,30 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_MACDFIX_Close(TA_MACDFIX_Stream* stream)
     TA_RetCode TA_MACDFIX_OutRange(const TA_MACDFIX_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_MACDFIX_Advance(TA_MACDFIX_Stream* stream)
+
+    ctypedef struct TA_MACDV_Stream:
+        pass
+    TA_RetCode TA_MACDV_OpenAndFill(TA_MACDV_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod, int* outBegIdx, int* outNBElement, double* outMACDV, double* outMACDVSignal, double* outMACDVHist)
+    TA_RetCode TA_MACDV_Open(TA_MACDV_Stream** stream, const double* inHigh, const double* inLow, const double* inClose, int historyLen, int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod, double* outMACDV, double* outMACDVSignal, double* outMACDVHist)
+    TA_RetCode TA_MACDV_Update(TA_MACDV_Stream* stream, double inHigh, double inLow, double inClose, double* outMACDV, double* outMACDVSignal, double* outMACDVHist)
+    TA_RetCode TA_MACDV_Peek(const TA_MACDV_Stream* stream, double inHigh, double inLow, double inClose, double* outMACDV, double* outMACDVSignal, double* outMACDVHist)
+    TA_RetCode TA_MACDV_Value(const TA_MACDV_Stream* stream, double* outMACDV, double* outMACDVSignal, double* outMACDVHist)
+    TA_RetCode TA_MACDV_Clone(const TA_MACDV_Stream* stream, TA_MACDV_Stream** clone)
+    TA_RetCode TA_MACDV_Close(TA_MACDV_Stream* stream)
+    TA_RetCode TA_MACDV_OutRange(const TA_MACDV_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_MACDV_Advance(TA_MACDV_Stream* stream)
+
+    ctypedef struct TA_MAENV_Stream:
+        pass
+    TA_RetCode TA_MAENV_OpenAndFill(TA_MAENV_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInPercentUp, double optInPercentDn, TA_MAType optInMAType, int* outBegIdx, int* outNBElement, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_MAENV_Open(TA_MAENV_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInPercentUp, double optInPercentDn, TA_MAType optInMAType, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_MAENV_Update(TA_MAENV_Stream* stream, double inReal, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_MAENV_Peek(const TA_MAENV_Stream* stream, double inReal, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_MAENV_Value(const TA_MAENV_Stream* stream, double* outRealUpperBand, double* outRealMiddleBand, double* outRealLowerBand)
+    TA_RetCode TA_MAENV_Clone(const TA_MAENV_Stream* stream, TA_MAENV_Stream** clone)
+    TA_RetCode TA_MAENV_Close(TA_MAENV_Stream* stream)
+    TA_RetCode TA_MAENV_OutRange(const TA_MAENV_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_MAENV_Advance(TA_MAENV_Stream* stream)
 
     ctypedef struct TA_MAMA_Stream:
         pass
@@ -2137,6 +2209,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_PSO_OutRange(const TA_PSO_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_PSO_Advance(TA_PSO_Stream* stream)
 
+    ctypedef struct TA_PSY_Stream:
+        pass
+    TA_RetCode TA_PSY_OpenAndFill(TA_PSY_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_PSY_Open(TA_PSY_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double* outReal)
+    TA_RetCode TA_PSY_Update(TA_PSY_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_PSY_Peek(const TA_PSY_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_PSY_Value(const TA_PSY_Stream* stream, double* outReal)
+    TA_RetCode TA_PSY_Clone(const TA_PSY_Stream* stream, TA_PSY_Stream** clone)
+    TA_RetCode TA_PSY_Close(TA_PSY_Stream* stream)
+    TA_RetCode TA_PSY_OutRange(const TA_PSY_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_PSY_Advance(TA_PSY_Stream* stream)
+
     ctypedef struct TA_PVI_Stream:
         pass
     TA_RetCode TA_PVI_OpenAndFill(TA_PVI_Stream** stream, const double* inClose, const double* inVolume, int historyLen, int* outBegIdx, int* outNBElement, double* outReal)
@@ -2329,6 +2413,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_SAREXT_OutRange(const TA_SAREXT_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_SAREXT_Advance(TA_SAREXT_Stream* stream)
 
+    ctypedef struct TA_SHARPE_Stream:
+        pass
+    TA_RetCode TA_SHARPE_OpenAndFill(TA_SHARPE_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInRiskFreeRate, double optInAnnualization, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_SHARPE_Open(TA_SHARPE_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInRiskFreeRate, double optInAnnualization, double* outReal)
+    TA_RetCode TA_SHARPE_Update(TA_SHARPE_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SHARPE_Peek(const TA_SHARPE_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SHARPE_Value(const TA_SHARPE_Stream* stream, double* outReal)
+    TA_RetCode TA_SHARPE_Clone(const TA_SHARPE_Stream* stream, TA_SHARPE_Stream** clone)
+    TA_RetCode TA_SHARPE_Close(TA_SHARPE_Stream* stream)
+    TA_RetCode TA_SHARPE_OutRange(const TA_SHARPE_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_SHARPE_Advance(TA_SHARPE_Stream* stream)
+
     ctypedef struct TA_SI_Stream:
         pass
     TA_RetCode TA_SI_OpenAndFill(TA_SI_Stream** stream, const double* inOpen, const double* inHigh, const double* inLow, const double* inClose, int historyLen, double optInLimitMove, int* outBegIdx, int* outNBElement, double* outReal)
@@ -2365,6 +2461,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_SINH_OutRange(const TA_SINH_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_SINH_Advance(TA_SINH_Stream* stream)
 
+    ctypedef struct TA_SKEW_Stream:
+        pass
+    TA_RetCode TA_SKEW_OpenAndFill(TA_SKEW_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_SKEW_Open(TA_SKEW_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double* outReal)
+    TA_RetCode TA_SKEW_Update(TA_SKEW_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SKEW_Peek(const TA_SKEW_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SKEW_Value(const TA_SKEW_Stream* stream, double* outReal)
+    TA_RetCode TA_SKEW_Clone(const TA_SKEW_Stream* stream, TA_SKEW_Stream** clone)
+    TA_RetCode TA_SKEW_Close(TA_SKEW_Stream* stream)
+    TA_RetCode TA_SKEW_OutRange(const TA_SKEW_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_SKEW_Advance(TA_SKEW_Stream* stream)
+
     ctypedef struct TA_SMA_Stream:
         pass
     TA_RetCode TA_SMA_OpenAndFill(TA_SMA_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
@@ -2389,6 +2497,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_SMI_OutRange(const TA_SMI_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_SMI_Advance(TA_SMI_Stream* stream)
 
+    ctypedef struct TA_SORTINO_Stream:
+        pass
+    TA_RetCode TA_SORTINO_OpenAndFill(TA_SORTINO_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInMAR, double optInAnnualization, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_SORTINO_Open(TA_SORTINO_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double optInMAR, double optInAnnualization, double* outReal)
+    TA_RetCode TA_SORTINO_Update(TA_SORTINO_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SORTINO_Peek(const TA_SORTINO_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SORTINO_Value(const TA_SORTINO_Stream* stream, double* outReal)
+    TA_RetCode TA_SORTINO_Clone(const TA_SORTINO_Stream* stream, TA_SORTINO_Stream** clone)
+    TA_RetCode TA_SORTINO_Close(TA_SORTINO_Stream* stream)
+    TA_RetCode TA_SORTINO_OutRange(const TA_SORTINO_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_SORTINO_Advance(TA_SORTINO_Stream* stream)
+
     ctypedef struct TA_SQRT_Stream:
         pass
     TA_RetCode TA_SQRT_OpenAndFill(TA_SQRT_Stream** stream, const double* inReal, int historyLen, int* outBegIdx, int* outNBElement, double* outReal)
@@ -2412,6 +2532,18 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_SQZMOM_Close(TA_SQZMOM_Stream* stream)
     TA_RetCode TA_SQZMOM_OutRange(const TA_SQZMOM_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_SQZMOM_Advance(TA_SQZMOM_Stream* stream)
+
+    ctypedef struct TA_SSF_Stream:
+        pass
+    TA_RetCode TA_SSF_OpenAndFill(TA_SSF_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_SSF_Open(TA_SSF_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double* outReal)
+    TA_RetCode TA_SSF_Update(TA_SSF_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SSF_Peek(const TA_SSF_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_SSF_Value(const TA_SSF_Stream* stream, double* outReal)
+    TA_RetCode TA_SSF_Clone(const TA_SSF_Stream* stream, TA_SSF_Stream** clone)
+    TA_RetCode TA_SSF_Close(TA_SSF_Stream* stream)
+    TA_RetCode TA_SSF_OutRange(const TA_SSF_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_SSF_Advance(TA_SSF_Stream* stream)
 
     ctypedef struct TA_STC_Stream:
         pass
@@ -2688,6 +2820,30 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     TA_RetCode TA_TYPPRICE_Close(TA_TYPPRICE_Stream* stream)
     TA_RetCode TA_TYPPRICE_OutRange(const TA_TYPPRICE_Stream* stream, int* outBegIdx, int* outNBElement)
     TA_RetCode TA_TYPPRICE_Advance(TA_TYPPRICE_Stream* stream)
+
+    ctypedef struct TA_ULCER_Stream:
+        pass
+    TA_RetCode TA_ULCER_OpenAndFill(TA_ULCER_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_ULCER_Open(TA_ULCER_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double* outReal)
+    TA_RetCode TA_ULCER_Update(TA_ULCER_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_ULCER_Peek(const TA_ULCER_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_ULCER_Value(const TA_ULCER_Stream* stream, double* outReal)
+    TA_RetCode TA_ULCER_Clone(const TA_ULCER_Stream* stream, TA_ULCER_Stream** clone)
+    TA_RetCode TA_ULCER_Close(TA_ULCER_Stream* stream)
+    TA_RetCode TA_ULCER_OutRange(const TA_ULCER_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_ULCER_Advance(TA_ULCER_Stream* stream)
+
+    ctypedef struct TA_ULCER_ROLL_Stream:
+        pass
+    TA_RetCode TA_ULCER_ROLL_OpenAndFill(TA_ULCER_ROLL_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, int* outBegIdx, int* outNBElement, double* outReal)
+    TA_RetCode TA_ULCER_ROLL_Open(TA_ULCER_ROLL_Stream** stream, const double* inReal, int historyLen, int optInTimePeriod, double* outReal)
+    TA_RetCode TA_ULCER_ROLL_Update(TA_ULCER_ROLL_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_ULCER_ROLL_Peek(const TA_ULCER_ROLL_Stream* stream, double inReal, double* outReal)
+    TA_RetCode TA_ULCER_ROLL_Value(const TA_ULCER_ROLL_Stream* stream, double* outReal)
+    TA_RetCode TA_ULCER_ROLL_Clone(const TA_ULCER_ROLL_Stream* stream, TA_ULCER_ROLL_Stream** clone)
+    TA_RetCode TA_ULCER_ROLL_Close(TA_ULCER_ROLL_Stream* stream)
+    TA_RetCode TA_ULCER_ROLL_OutRange(const TA_ULCER_ROLL_Stream* stream, int* outBegIdx, int* outNBElement)
+    TA_RetCode TA_ULCER_ROLL_Advance(TA_ULCER_ROLL_Stream* stream)
 
     ctypedef struct TA_ULTOSC_Stream:
         pass
@@ -4255,6 +4411,164 @@ cdef class ADXR_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_ADXR_Clone", retCode)
+        return stream
+
+
+cdef class ALLIGATOR_Stream(Stream):
+    """ ALLIGATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+    Williams Alligator (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low']
+    Parameters:
+        jawperiod: 13
+        jawshift: 8
+        teethperiod: 8
+        teethshift: 5
+        lipsperiod: 5
+        lipsshift: 3
+    Outputs:
+        jaw
+        teeth
+        lips
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_ALLIGATOR_Close(<TA_ALLIGATOR_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, high, low, int jawperiod=-2**31, int jawshift=-2**31, int teethperiod=-2**31, int teethshift=-2**31, int lipsperiod=-2**31, int lipsshift=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef tuple arrays = (a_high, a_low,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_ALLIGATOR_Stream* handle = NULL
+        cdef double outjaw
+        cdef double outteeth
+        cdef double outlips
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_ALLIGATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift) + 1
+                retCode = TA_ALLIGATOR_Open(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, historylen, jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift, &outjaw, &outteeth, &outlips)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_ALLIGATOR_Close(<TA_ALLIGATOR_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ALLIGATOR_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(high, low, int jawperiod=-2**31, int jawshift=-2**31, int teethperiod=-2**31, int teethshift=-2**31, int lipsperiod=-2**31, int lipsshift=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef tuple arrays = (a_high, a_low,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outjaw
+        cdef np.ndarray outteeth
+        cdef np.ndarray outlips
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_ALLIGATOR_Stream* handle = NULL
+        cdef ALLIGATOR_Stream stream = ALLIGATOR_Stream.__new__(ALLIGATOR_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_ALLIGATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+            outjaw = make_double_array(length, lookback)
+            outteeth = make_double_array(length, lookback)
+            outlips = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_ALLIGATOR_OpenAndFill(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, historylen, jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift, &outbegidx, &outnbelement, <double*>outjaw.data + lookback, <double*>outteeth.data + lookback, <double*>outlips.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ALLIGATOR_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((high, low,), outjaw), _stream_like((high, low,), outteeth), _stream_like((high, low,), outlips))
+
+    @cython.binding(False)
+    def update(self, double high, double low):
+        cdef double outjaw
+        cdef double outteeth
+        cdef double outlips
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ALLIGATOR_Update(<TA_ALLIGATOR_Stream*>self._handle, high, low, &outjaw, &outteeth, &outlips)
+        if retCode != 0:
+            _ta_check_success("TA_ALLIGATOR_Update", retCode)
+        return (outjaw, outteeth, outlips)
+
+    @cython.binding(False)
+    def peek(self, double high, double low):
+        cdef double outjaw
+        cdef double outteeth
+        cdef double outlips
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ALLIGATOR_Peek(<TA_ALLIGATOR_Stream*>self._handle, high, low, &outjaw, &outteeth, &outlips)
+        if retCode != 0:
+            _ta_check_success("TA_ALLIGATOR_Peek", retCode)
+        return (outjaw, outteeth, outlips)
+
+    @property
+    def value(self):
+        cdef double outjaw
+        cdef double outteeth
+        cdef double outlips
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ALLIGATOR_Value(<TA_ALLIGATOR_Stream*>self._handle, &outjaw, &outteeth, &outlips)
+        if retCode != 0:
+            _ta_check_success("TA_ALLIGATOR_Value", retCode)
+        return (outjaw, outteeth, outlips)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_ALLIGATOR_OutRange(<TA_ALLIGATOR_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_ALLIGATOR_Advance(<TA_ALLIGATOR_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_ALLIGATOR_Stream* clone = NULL
+        cdef ALLIGATOR_Stream stream = ALLIGATOR_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ALLIGATOR_Clone(<TA_ALLIGATOR_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_ALLIGATOR_Clone", retCode)
         return stream
 
 
@@ -15124,6 +15438,155 @@ cdef class CDLXSIDEGAP3METHODS_Stream(Stream):
         return stream
 
 
+cdef class CE_Stream(Stream):
+    """ CE(high, low, close[, timeperiod=?, multiplier=?])
+
+    Chandelier Exit (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Parameters:
+        timeperiod: 22
+        multiplier: 3.0
+    Outputs:
+        long
+        short
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_CE_Close(<TA_CE_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, high, low, close, int timeperiod=-2**31, double multiplier=3.0):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_CE_Stream* handle = NULL
+        cdef double outlong
+        cdef double outshort
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_CE_Lookback(timeperiod, multiplier) + 1
+                retCode = TA_CE_Open(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, timeperiod, multiplier, &outlong, &outshort)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_CE_Close(<TA_CE_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_CE_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(high, low, close, int timeperiod=-2**31, double multiplier=3.0):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outlong
+        cdef np.ndarray outshort
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_CE_Stream* handle = NULL
+        cdef CE_Stream stream = CE_Stream.__new__(CE_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_CE_Lookback(timeperiod, multiplier)
+            outlong = make_double_array(length, lookback)
+            outshort = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_CE_OpenAndFill(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, timeperiod, multiplier, &outbegidx, &outnbelement, <double*>outlong.data + lookback, <double*>outshort.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_CE_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((high, low, close,), outlong), _stream_like((high, low, close,), outshort))
+
+    @cython.binding(False)
+    def update(self, double high, double low, double close):
+        cdef double outlong
+        cdef double outshort
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CE_Update(<TA_CE_Stream*>self._handle, high, low, close, &outlong, &outshort)
+        if retCode != 0:
+            _ta_check_success("TA_CE_Update", retCode)
+        return (outlong, outshort)
+
+    @cython.binding(False)
+    def peek(self, double high, double low, double close):
+        cdef double outlong
+        cdef double outshort
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CE_Peek(<TA_CE_Stream*>self._handle, high, low, close, &outlong, &outshort)
+        if retCode != 0:
+            _ta_check_success("TA_CE_Peek", retCode)
+        return (outlong, outshort)
+
+    @property
+    def value(self):
+        cdef double outlong
+        cdef double outshort
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CE_Value(<TA_CE_Stream*>self._handle, &outlong, &outshort)
+        if retCode != 0:
+            _ta_check_success("TA_CE_Value", retCode)
+        return (outlong, outshort)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_CE_OutRange(<TA_CE_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_CE_Advance(<TA_CE_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_CE_Stream* clone = NULL
+        cdef CE_Stream stream = CE_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CE_Clone(<TA_CE_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_CE_Clone", retCode)
+        return stream
+
+
 cdef class CEIL_Stream(Stream):
     """ CEIL(real)
 
@@ -16791,6 +17254,159 @@ cdef class COSH_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_COSH_Clone", retCode)
+        return stream
+
+
+cdef class CPR_Stream(Stream):
+    """ CPR(high, low, close)
+
+    Central Pivot Range (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Outputs:
+        upperband
+        middleband
+        lowerband
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_CPR_Close(<TA_CPR_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, high, low, close):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_CPR_Stream* handle = NULL
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_CPR_Lookback() + 1
+                retCode = TA_CPR_Open(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, &outupperband, &outmiddleband, &outlowerband)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_CPR_Close(<TA_CPR_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_CPR_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(high, low, close):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outupperband
+        cdef np.ndarray outmiddleband
+        cdef np.ndarray outlowerband
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_CPR_Stream* handle = NULL
+        cdef CPR_Stream stream = CPR_Stream.__new__(CPR_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_CPR_Lookback()
+            outupperband = make_double_array(length, lookback)
+            outmiddleband = make_double_array(length, lookback)
+            outlowerband = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_CPR_OpenAndFill(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, &outbegidx, &outnbelement, <double*>outupperband.data + lookback, <double*>outmiddleband.data + lookback, <double*>outlowerband.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_CPR_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((high, low, close,), outupperband), _stream_like((high, low, close,), outmiddleband), _stream_like((high, low, close,), outlowerband))
+
+    @cython.binding(False)
+    def update(self, double high, double low, double close):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CPR_Update(<TA_CPR_Stream*>self._handle, high, low, close, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_CPR_Update", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    @cython.binding(False)
+    def peek(self, double high, double low, double close):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CPR_Peek(<TA_CPR_Stream*>self._handle, high, low, close, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_CPR_Peek", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    @property
+    def value(self):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CPR_Value(<TA_CPR_Stream*>self._handle, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_CPR_Value", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_CPR_OutRange(<TA_CPR_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_CPR_Advance(<TA_CPR_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_CPR_Stream* clone = NULL
+        cdef CPR_Stream stream = CPR_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_CPR_Clone(<TA_CPR_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_CPR_Clone", retCode)
         return stream
 
 
@@ -19730,6 +20346,157 @@ cdef class FRAMA_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_FRAMA_Clone", retCode)
+        return stream
+
+
+cdef class GATOR_Stream(Stream):
+    """ GATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+    Gator Oscillator (Momentum Indicators)
+
+    Inputs:
+        prices: ['high', 'low']
+    Parameters:
+        jawperiod: 13
+        jawshift: 8
+        teethperiod: 8
+        teethshift: 5
+        lipsperiod: 5
+        lipsshift: 3
+    Outputs:
+        upper
+        lower
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_GATOR_Close(<TA_GATOR_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, high, low, int jawperiod=-2**31, int jawshift=-2**31, int teethperiod=-2**31, int teethshift=-2**31, int lipsperiod=-2**31, int lipsshift=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef tuple arrays = (a_high, a_low,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_GATOR_Stream* handle = NULL
+        cdef double outupper
+        cdef double outlower
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_GATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift) + 1
+                retCode = TA_GATOR_Open(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, historylen, jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift, &outupper, &outlower)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_GATOR_Close(<TA_GATOR_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_GATOR_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(high, low, int jawperiod=-2**31, int jawshift=-2**31, int teethperiod=-2**31, int teethshift=-2**31, int lipsperiod=-2**31, int lipsshift=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef tuple arrays = (a_high, a_low,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outupper
+        cdef np.ndarray outlower
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_GATOR_Stream* handle = NULL
+        cdef GATOR_Stream stream = GATOR_Stream.__new__(GATOR_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_GATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+            outupper = make_double_array(length, lookback)
+            outlower = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_GATOR_OpenAndFill(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, historylen, jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift, &outbegidx, &outnbelement, <double*>outupper.data + lookback, <double*>outlower.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_GATOR_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((high, low,), outupper), _stream_like((high, low,), outlower))
+
+    @cython.binding(False)
+    def update(self, double high, double low):
+        cdef double outupper
+        cdef double outlower
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_GATOR_Update(<TA_GATOR_Stream*>self._handle, high, low, &outupper, &outlower)
+        if retCode != 0:
+            _ta_check_success("TA_GATOR_Update", retCode)
+        return (outupper, outlower)
+
+    @cython.binding(False)
+    def peek(self, double high, double low):
+        cdef double outupper
+        cdef double outlower
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_GATOR_Peek(<TA_GATOR_Stream*>self._handle, high, low, &outupper, &outlower)
+        if retCode != 0:
+            _ta_check_success("TA_GATOR_Peek", retCode)
+        return (outupper, outlower)
+
+    @property
+    def value(self):
+        cdef double outupper
+        cdef double outlower
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_GATOR_Value(<TA_GATOR_Stream*>self._handle, &outupper, &outlower)
+        if retCode != 0:
+            _ta_check_success("TA_GATOR_Value", retCode)
+        return (outupper, outlower)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_GATOR_OutRange(<TA_GATOR_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_GATOR_Advance(<TA_GATOR_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_GATOR_Stream* clone = NULL
+        cdef GATOR_Stream stream = GATOR_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_GATOR_Clone(<TA_GATOR_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_GATOR_Clone", retCode)
         return stream
 
 
@@ -23757,6 +24524,317 @@ cdef class MACDFIX_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_MACDFIX_Clone", retCode)
+        return stream
+
+
+cdef class MACDV_Stream(Stream):
+    """ MACDV(high, low, close[, fastperiod=?, slowperiod=?, signalperiod=?])
+
+    MACD-V, Volatility Normalised Momentum (Momentum Indicators)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Parameters:
+        fastperiod: 12
+        slowperiod: 26
+        signalperiod: 9
+    Outputs:
+        macdv
+        macdvsignal
+        macdvhist
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_MACDV_Close(<TA_MACDV_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, high, low, close, int fastperiod=-2**31, int slowperiod=-2**31, int signalperiod=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_MACDV_Stream* handle = NULL
+        cdef double outmacdv
+        cdef double outmacdvsignal
+        cdef double outmacdvhist
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_MACDV_Lookback(fastperiod, slowperiod, signalperiod) + 1
+                retCode = TA_MACDV_Open(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, fastperiod, slowperiod, signalperiod, &outmacdv, &outmacdvsignal, &outmacdvhist)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_MACDV_Close(<TA_MACDV_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_MACDV_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(high, low, close, int fastperiod=-2**31, int slowperiod=-2**31, int signalperiod=-2**31):
+        cdef np.ndarray a_high = _stream_input(high)
+        cdef np.ndarray a_low = _stream_input(low)
+        cdef np.ndarray a_close = _stream_input(close)
+        cdef tuple arrays = (a_high, a_low, a_close,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outmacdv
+        cdef np.ndarray outmacdvsignal
+        cdef np.ndarray outmacdvhist
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_MACDV_Stream* handle = NULL
+        cdef MACDV_Stream stream = MACDV_Stream.__new__(MACDV_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_MACDV_Lookback(fastperiod, slowperiod, signalperiod)
+            outmacdv = make_double_array(length, lookback)
+            outmacdvsignal = make_double_array(length, lookback)
+            outmacdvhist = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_MACDV_OpenAndFill(&handle, <double*>a_high.data + begidx, <double*>a_low.data + begidx, <double*>a_close.data + begidx, historylen, fastperiod, slowperiod, signalperiod, &outbegidx, &outnbelement, <double*>outmacdv.data + lookback, <double*>outmacdvsignal.data + lookback, <double*>outmacdvhist.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_MACDV_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((high, low, close,), outmacdv), _stream_like((high, low, close,), outmacdvsignal), _stream_like((high, low, close,), outmacdvhist))
+
+    @cython.binding(False)
+    def update(self, double high, double low, double close):
+        cdef double outmacdv
+        cdef double outmacdvsignal
+        cdef double outmacdvhist
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MACDV_Update(<TA_MACDV_Stream*>self._handle, high, low, close, &outmacdv, &outmacdvsignal, &outmacdvhist)
+        if retCode != 0:
+            _ta_check_success("TA_MACDV_Update", retCode)
+        return (outmacdv, outmacdvsignal, outmacdvhist)
+
+    @cython.binding(False)
+    def peek(self, double high, double low, double close):
+        cdef double outmacdv
+        cdef double outmacdvsignal
+        cdef double outmacdvhist
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MACDV_Peek(<TA_MACDV_Stream*>self._handle, high, low, close, &outmacdv, &outmacdvsignal, &outmacdvhist)
+        if retCode != 0:
+            _ta_check_success("TA_MACDV_Peek", retCode)
+        return (outmacdv, outmacdvsignal, outmacdvhist)
+
+    @property
+    def value(self):
+        cdef double outmacdv
+        cdef double outmacdvsignal
+        cdef double outmacdvhist
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MACDV_Value(<TA_MACDV_Stream*>self._handle, &outmacdv, &outmacdvsignal, &outmacdvhist)
+        if retCode != 0:
+            _ta_check_success("TA_MACDV_Value", retCode)
+        return (outmacdv, outmacdvsignal, outmacdvhist)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_MACDV_OutRange(<TA_MACDV_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_MACDV_Advance(<TA_MACDV_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_MACDV_Stream* clone = NULL
+        cdef MACDV_Stream stream = MACDV_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MACDV_Clone(<TA_MACDV_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_MACDV_Clone", retCode)
+        return stream
+
+
+cdef class MAENV_Stream(Stream):
+    """ MAENV(real[, timeperiod=?, percentup=?, percentdn=?, matype=?])
+
+    Moving Average Envelope (Overlap Studies)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        percentup: 10.0
+        percentdn: 10.0
+        matype: 0 (Simple Moving Average)
+    Outputs:
+        upperband
+        middleband
+        lowerband
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_MAENV_Close(<TA_MAENV_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31, double percentup=-4e37, double percentdn=-4e37, int matype=0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_MAENV_Stream* handle = NULL
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_MAENV_Lookback(timeperiod, percentup, percentdn, matype) + 1
+                retCode = TA_MAENV_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, percentup, percentdn, matype, &outupperband, &outmiddleband, &outlowerband)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_MAENV_Close(<TA_MAENV_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_MAENV_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31, double percentup=-4e37, double percentdn=-4e37, int matype=0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outupperband
+        cdef np.ndarray outmiddleband
+        cdef np.ndarray outlowerband
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_MAENV_Stream* handle = NULL
+        cdef MAENV_Stream stream = MAENV_Stream.__new__(MAENV_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_MAENV_Lookback(timeperiod, percentup, percentdn, matype)
+            outupperband = make_double_array(length, lookback)
+            outmiddleband = make_double_array(length, lookback)
+            outlowerband = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_MAENV_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, percentup, percentdn, matype, &outbegidx, &outnbelement, <double*>outupperband.data + lookback, <double*>outmiddleband.data + lookback, <double*>outlowerband.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_MAENV_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, (_stream_like((real,), outupperband), _stream_like((real,), outmiddleband), _stream_like((real,), outlowerband))
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MAENV_Update(<TA_MAENV_Stream*>self._handle, real, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_MAENV_Update", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MAENV_Peek(<TA_MAENV_Stream*>self._handle, real, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_MAENV_Peek", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    @property
+    def value(self):
+        cdef double outupperband
+        cdef double outmiddleband
+        cdef double outlowerband
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MAENV_Value(<TA_MAENV_Stream*>self._handle, &outupperband, &outmiddleband, &outlowerband)
+        if retCode != 0:
+            _ta_check_success("TA_MAENV_Value", retCode)
+        return (outupperband, outmiddleband, outlowerband)
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_MAENV_OutRange(<TA_MAENV_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_MAENV_Advance(<TA_MAENV_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_MAENV_Stream* clone = NULL
+        cdef MAENV_Stream stream = MAENV_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_MAENV_Clone(<TA_MAENV_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_MAENV_Clone", retCode)
         return stream
 
 
@@ -27972,6 +29050,143 @@ cdef class PSO_Stream(Stream):
         return stream
 
 
+cdef class PSY_Stream(Stream):
+    """ PSY(real[, timeperiod=?])
+
+    Psychological Line (Momentum Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 12
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_PSY_Close(<TA_PSY_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_PSY_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_PSY_Lookback(timeperiod) + 1
+                retCode = TA_PSY_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_PSY_Close(<TA_PSY_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_PSY_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_PSY_Stream* handle = NULL
+        cdef PSY_Stream stream = PSY_Stream.__new__(PSY_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_PSY_Lookback(timeperiod)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_PSY_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_PSY_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_PSY_Update(<TA_PSY_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_PSY_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_PSY_Peek(<TA_PSY_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_PSY_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_PSY_Value(<TA_PSY_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_PSY_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_PSY_OutRange(<TA_PSY_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_PSY_Advance(<TA_PSY_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_PSY_Stream* clone = NULL
+        cdef PSY_Stream stream = PSY_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_PSY_Clone(<TA_PSY_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_PSY_Clone", retCode)
+        return stream
+
+
 cdef class PVI_Stream(Stream):
     """ PVI(close, volume)
 
@@ -30191,6 +31406,145 @@ cdef class SAREXT_Stream(Stream):
         return stream
 
 
+cdef class SHARPE_Stream(Stream):
+    """ SHARPE(real[, timeperiod=?, riskfreerate=?, annualization=?])
+
+    Rolling Sharpe Ratio (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        riskfreerate: 0.0
+        annualization: 252.0
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_SHARPE_Close(<TA_SHARPE_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31, double riskfreerate=-4e37, double annualization=252.0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_SHARPE_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_SHARPE_Lookback(timeperiod, riskfreerate, annualization) + 1
+                retCode = TA_SHARPE_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, riskfreerate, annualization, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_SHARPE_Close(<TA_SHARPE_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SHARPE_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31, double riskfreerate=-4e37, double annualization=252.0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_SHARPE_Stream* handle = NULL
+        cdef SHARPE_Stream stream = SHARPE_Stream.__new__(SHARPE_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_SHARPE_Lookback(timeperiod, riskfreerate, annualization)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_SHARPE_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, riskfreerate, annualization, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SHARPE_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SHARPE_Update(<TA_SHARPE_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SHARPE_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SHARPE_Peek(<TA_SHARPE_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SHARPE_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SHARPE_Value(<TA_SHARPE_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SHARPE_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_SHARPE_OutRange(<TA_SHARPE_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_SHARPE_Advance(<TA_SHARPE_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_SHARPE_Stream* clone = NULL
+        cdef SHARPE_Stream stream = SHARPE_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SHARPE_Clone(<TA_SHARPE_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_SHARPE_Clone", retCode)
+        return stream
+
+
 cdef class SI_Stream(Stream):
     """ SI(open, high, low, close[, limitmove=?])
 
@@ -30604,6 +31958,143 @@ cdef class SINH_Stream(Stream):
         return stream
 
 
+cdef class SKEW_Stream(Stream):
+    """ SKEW(real[, timeperiod=?])
+
+    Rolling Skewness (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 30
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_SKEW_Close(<TA_SKEW_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_SKEW_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_SKEW_Lookback(timeperiod) + 1
+                retCode = TA_SKEW_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_SKEW_Close(<TA_SKEW_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SKEW_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_SKEW_Stream* handle = NULL
+        cdef SKEW_Stream stream = SKEW_Stream.__new__(SKEW_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_SKEW_Lookback(timeperiod)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_SKEW_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SKEW_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SKEW_Update(<TA_SKEW_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SKEW_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SKEW_Peek(<TA_SKEW_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SKEW_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SKEW_Value(<TA_SKEW_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SKEW_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_SKEW_OutRange(<TA_SKEW_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_SKEW_Advance(<TA_SKEW_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_SKEW_Stream* clone = NULL
+        cdef SKEW_Stream stream = SKEW_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SKEW_Clone(<TA_SKEW_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_SKEW_Clone", retCode)
+        return stream
+
+
 cdef class SMA_Stream(Stream):
     """ SMA(real[, timeperiod=?])
 
@@ -30892,6 +32383,145 @@ cdef class SMI_Stream(Stream):
         return stream
 
 
+cdef class SORTINO_Stream(Stream):
+    """ SORTINO(real[, timeperiod=?, mar=?, annualization=?])
+
+    Rolling Sortino Ratio (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        mar: 0.0
+        annualization: 252.0
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_SORTINO_Close(<TA_SORTINO_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31, double mar=-4e37, double annualization=252.0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_SORTINO_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_SORTINO_Lookback(timeperiod, mar, annualization) + 1
+                retCode = TA_SORTINO_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, mar, annualization, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_SORTINO_Close(<TA_SORTINO_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SORTINO_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31, double mar=-4e37, double annualization=252.0):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_SORTINO_Stream* handle = NULL
+        cdef SORTINO_Stream stream = SORTINO_Stream.__new__(SORTINO_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_SORTINO_Lookback(timeperiod, mar, annualization)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_SORTINO_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, mar, annualization, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SORTINO_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SORTINO_Update(<TA_SORTINO_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SORTINO_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SORTINO_Peek(<TA_SORTINO_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SORTINO_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SORTINO_Value(<TA_SORTINO_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SORTINO_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_SORTINO_OutRange(<TA_SORTINO_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_SORTINO_Advance(<TA_SORTINO_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_SORTINO_Stream* clone = NULL
+        cdef SORTINO_Stream stream = SORTINO_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SORTINO_Clone(<TA_SORTINO_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_SORTINO_Clone", retCode)
+        return stream
+
+
 cdef class SQRT_Stream(Stream):
     """ SQRT(real)
 
@@ -31177,6 +32807,143 @@ cdef class SQZMOM_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_SQZMOM_Clone", retCode)
+        return stream
+
+
+cdef class SSF_Stream(Stream):
+    """ SSF(real[, timeperiod=?])
+
+    Ehlers SuperSmoother Filter (Overlap Studies)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 10
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_SSF_Close(<TA_SSF_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_SSF_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_SSF_Lookback(timeperiod) + 1
+                retCode = TA_SSF_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_SSF_Close(<TA_SSF_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SSF_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_SSF_Stream* handle = NULL
+        cdef SSF_Stream stream = SSF_Stream.__new__(SSF_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_SSF_Lookback(timeperiod)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_SSF_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_SSF_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SSF_Update(<TA_SSF_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SSF_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SSF_Peek(<TA_SSF_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SSF_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SSF_Value(<TA_SSF_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_SSF_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_SSF_OutRange(<TA_SSF_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_SSF_Advance(<TA_SSF_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_SSF_Stream* clone = NULL
+        cdef SSF_Stream stream = SSF_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_SSF_Clone(<TA_SSF_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_SSF_Clone", retCode)
         return stream
 
 
@@ -34385,6 +36152,280 @@ cdef class TYPPRICE_Stream(Stream):
                     _ta_stream_registered()
         if retCode != 0:
             _ta_check_success("TA_TYPPRICE_Clone", retCode)
+        return stream
+
+
+cdef class ULCER_Stream(Stream):
+    """ ULCER(real[, timeperiod=?])
+
+    Ulcer Index (Volatility Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 14
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_ULCER_Close(<TA_ULCER_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_ULCER_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_ULCER_Lookback(timeperiod) + 1
+                retCode = TA_ULCER_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_ULCER_Close(<TA_ULCER_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ULCER_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_ULCER_Stream* handle = NULL
+        cdef ULCER_Stream stream = ULCER_Stream.__new__(ULCER_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_ULCER_Lookback(timeperiod)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_ULCER_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ULCER_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_Update(<TA_ULCER_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_Peek(<TA_ULCER_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_Value(<TA_ULCER_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_ULCER_OutRange(<TA_ULCER_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_ULCER_Advance(<TA_ULCER_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_ULCER_Stream* clone = NULL
+        cdef ULCER_Stream stream = ULCER_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_Clone(<TA_ULCER_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_Clone", retCode)
+        return stream
+
+
+cdef class ULCER_ROLL_Stream(Stream):
+    """ ULCER_ROLL(real[, timeperiod=?])
+
+    Ulcer Index, rolling high (Volatility Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 14
+    Outputs:
+        real
+    """
+
+    def __dealloc__(self):
+        with nogil:
+            if self._handle is not NULL:
+                TA_ULCER_ROLL_Close(<TA_ULCER_ROLL_Stream*>self._handle)
+                self._handle = NULL
+                _ta_stream_closed()
+
+    def __init__(self, real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef TA_ULCER_ROLL_Stream* handle = NULL
+        cdef double outreal
+        cdef TA_RetCode retCode
+        cdef int need
+        _ta_acquire_read()
+        try:
+            with nogil:
+                need = lib.TA_ULCER_ROLL_Lookback(timeperiod) + 1
+                retCode = TA_ULCER_ROLL_Open(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outreal)
+                if retCode == 0:
+                    with self._mutex:
+                        if self._handle is not NULL:
+                            TA_ULCER_ROLL_Close(<TA_ULCER_ROLL_Stream*>self._handle)
+                        else:
+                            _ta_stream_registered()
+                        self._handle = <void*>handle
+                        self._begidx = begidx
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ULCER_ROLL_Open", retCode, historylen, need)
+
+    @staticmethod
+    def open_and_fill(real, int timeperiod=-2**31):
+        cdef np.ndarray a_real = _stream_input(real)
+        cdef tuple arrays = (a_real,)
+        cdef np.npy_intp length = check_length(arrays)
+        cdef int begidx = check_begidx(length, arrays)
+        cdef int historylen = _stream_history(length, begidx)
+        cdef int lookback
+        cdef np.ndarray outreal
+        cdef int outbegidx
+        cdef int outnbelement
+        cdef TA_ULCER_ROLL_Stream* handle = NULL
+        cdef ULCER_ROLL_Stream stream = ULCER_ROLL_Stream.__new__(ULCER_ROLL_Stream)
+        cdef TA_RetCode retCode
+        _ta_acquire_read()
+        try:
+            with nogil:
+                lookback = begidx + lib.TA_ULCER_ROLL_Lookback(timeperiod)
+            outreal = make_double_array(length, lookback)
+            with nogil:
+                retCode = TA_ULCER_ROLL_OpenAndFill(&handle, <double*>a_real.data + begidx, historylen, timeperiod, &outbegidx, &outnbelement, <double*>outreal.data + lookback)
+                if retCode == 0:
+                    stream._handle = <void*>handle
+                    stream._begidx = begidx
+                    _ta_stream_registered()
+        finally:
+            with nogil:
+                _ta_end_read()
+        if retCode != 0:
+            _stream_open_failed("TA_ULCER_ROLL_OpenAndFill", retCode, historylen, lookback - begidx + 1)
+        return stream, _stream_like((real,), outreal)
+
+    @cython.binding(False)
+    def update(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_ROLL_Update(<TA_ULCER_ROLL_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_ROLL_Update", retCode)
+        return outreal
+
+    @cython.binding(False)
+    def peek(self, double real):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_ROLL_Peek(<TA_ULCER_ROLL_Stream*>self._handle, real, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_ROLL_Peek", retCode)
+        return outreal
+
+    @property
+    def value(self):
+        cdef double outreal
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_ROLL_Value(<TA_ULCER_ROLL_Stream*>self._handle, &outreal)
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_ROLL_Value", retCode)
+        return outreal
+
+    cdef TA_RetCode _out_range(self, int* outbegidx, int* outnbelement) noexcept nogil:
+        return TA_ULCER_ROLL_OutRange(<TA_ULCER_ROLL_Stream*>self._handle, outbegidx, outnbelement)
+
+    cdef TA_RetCode _advance(self) noexcept nogil:
+        return TA_ULCER_ROLL_Advance(<TA_ULCER_ROLL_Stream*>self._handle)
+
+    @cython.binding(False)
+    def copy(self):
+        cdef TA_ULCER_ROLL_Stream* clone = NULL
+        cdef ULCER_ROLL_Stream stream = ULCER_ROLL_Stream.__new__(type(self))
+        cdef TA_RetCode retCode
+        with nogil:
+            with self._mutex:
+                retCode = TA_ULCER_ROLL_Clone(<TA_ULCER_ROLL_Stream*>self._handle, &clone)
+                if retCode == 0:
+                    stream._handle = <void*>clone
+                    stream._begidx = self._begidx
+                    _ta_stream_registered()
+        if retCode != 0:
+            _ta_check_success("TA_ULCER_ROLL_Clone", retCode)
         return stream
 
 

@@ -49,6 +49,21 @@ real = PERCENTILE(close, timeperiod=100, percentile=50)
 real = PERCENTRANK(close, timeperiod=100)
 ```
 
+### SHARPE - Rolling Sharpe Ratio
+```python
+real = SHARPE(close, timeperiod=20, riskfreerate=0, annualization=252)
+```
+
+### SKEW - Rolling Skewness
+```python
+real = SKEW(close, timeperiod=30)
+```
+
+### SORTINO - Rolling Sortino Ratio
+```python
+real = SORTINO(close, timeperiod=20, mar=0, annualization=252)
+```
+
 ### STDDEV - Standard Deviation
 ```python
 real = STDDEV(close, timeperiod=5, nbdev=1)

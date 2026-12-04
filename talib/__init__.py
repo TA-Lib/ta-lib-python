@@ -101,7 +101,7 @@ else:
 
 
 # The TA-Lib C library this wrapper is built against
-TA_LIB_C_REQUIRED = '0.8.3'
+TA_LIB_C_REQUIRED = '0.8.4'
 
 try:
     from ._ta_lib import (
@@ -220,6 +220,7 @@ __function_groups__ = {
         'FISHER',
         'FOSC',
         'FRACTAL',
+        'GATOR',
         'IBS',
         'IMI',
         'KDJ',
@@ -228,6 +229,7 @@ __function_groups__ = {
         'MACD',
         'MACDEXT',
         'MACDFIX',
+        'MACDV',
         'MFI',
         'MINUS_DI',
         'MINUS_DM',
@@ -236,6 +238,7 @@ __function_groups__ = {
         'PLUS_DM',
         'PPO',
         'PSO',
+        'PSY',
         'QSTICK',
         'ROC',
         'ROCP',
@@ -260,9 +263,12 @@ __function_groups__ = {
         ],
     'Overlap Studies': [
         'ACCBANDS',
+        'ALLIGATOR',
         'ALMA',
         'BBANDS',
+        'CE',
         'CKSP',
+        'CPR',
         'DEMA',
         'DONCHIAN',
         'EMA',
@@ -273,6 +279,7 @@ __function_groups__ = {
         'KAMA',
         'KC',
         'MA',
+        'MAENV',
         'MAMA',
         'MAVP',
         'MCGD',
@@ -282,6 +289,7 @@ __function_groups__ = {
         'SAR',
         'SAREXT',
         'SMA',
+        'SSF',
         'SUPERTREND',
         'SWAK_BUTTER',
         'SWAK_GAUSS',
@@ -376,6 +384,9 @@ __function_groups__ = {
         'MEDIAN',
         'PERCENTILE',
         'PERCENTRANK',
+        'SHARPE',
+        'SKEW',
+        'SORTINO',
         'STDDEV',
         'TSF',
         'VAR',
@@ -392,6 +403,8 @@ __function_groups__ = {
         'RVI',
         'RVIR',
         'TRANGE',
+        'ULCER',
+        'ULCER_ROLL',
         ],
     'Volume Indicators': [
         'AD',

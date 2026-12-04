@@ -166,7 +166,7 @@ def _ta_shutdown(bint at_exit=False):
 
 class MA_Type(object):
     SMA, EMA, WMA, DEMA, TEMA, TRIMA, KAMA, MAMA, T3, HMA, DISABLED, DEFAULT, \
-        ZLEMA, RMA, VIDYA, ALMA = range(16)
+        ZLEMA, RMA, VIDYA, ALMA, SSF = range(17)
 
     def __init__(self):
         self._lookup = {
@@ -186,6 +186,7 @@ class MA_Type(object):
             MA_Type.RMA: "Wilder's Smoothed Moving Average",
             MA_Type.VIDYA: 'Variable Index Dynamic Average',
             MA_Type.ALMA: 'Arnaud Legoux Moving Average',
+            MA_Type.SSF: 'Ehlers SuperSmoother Filter',
             }
 
     def __getitem__(self, type_):
@@ -233,6 +234,7 @@ _ta_func_unst_ids = {
     'SWAK_2PHP': lib.TA_FUNC_UNST_SWAK_2PHP,
     'SWAK_BP': lib.TA_FUNC_UNST_SWAK_BP,
     'FISHER': lib.TA_FUNC_UNST_FISHER,
+    'SSF': lib.TA_FUNC_UNST_SSF,
     'ALL': lib.TA_FUNC_UNST_ALL,
 }
 

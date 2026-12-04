@@ -45,6 +45,7 @@ cdef extern from "ta-lib/ta_defs.h":
     const TA_MAType TA_MAType_RMA = 13
     const TA_MAType TA_MAType_VIDYA = 14
     const TA_MAType TA_MAType_ALMA = 15
+    const TA_MAType TA_MAType_SSF = 16
 
     ctypedef int TA_FuncUnstId
     # No values here on purpose.  Cython takes the value of a `cdef extern`
@@ -84,6 +85,7 @@ cdef extern from "ta-lib/ta_defs.h":
     const TA_FuncUnstId TA_FUNC_UNST_SWAK_2PHP
     const TA_FuncUnstId TA_FUNC_UNST_SWAK_BP
     const TA_FuncUnstId TA_FUNC_UNST_FISHER
+    const TA_FuncUnstId TA_FUNC_UNST_SSF
     const TA_FuncUnstId TA_FUNC_UNST_ALL
 
     # The Auto levels, passed to TA_SetUnstablePeriod in place of a count.
@@ -237,6 +239,8 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_ADX_Lookback(int optInTimePeriod)
     TA_RetCode TA_ADXR(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_ADXR_Lookback(int optInTimePeriod)
+    TA_RetCode TA_ALLIGATOR(int startIdx, int endIdx, const double inHigh[], const double inLow[], int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, int *outBegIdx, int *outNBElement, double outJaw[], double outTeeth[], double outLips[])
+    int TA_ALLIGATOR_Lookback(int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift)
     TA_RetCode TA_ALMA(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInSigma, double optInOffset, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_ALMA_Lookback(int optInTimePeriod, double optInSigma, double optInOffset)
     TA_RetCode TA_AO(int startIdx, int endIdx, const double inHigh[], const double inLow[], int optInFastPeriod, int optInSlowPeriod, int *outBegIdx, int *outNBElement, double outReal[])
@@ -391,6 +395,8 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_CDLUPSIDEGAP2CROWS_Lookback()
     TA_RetCode TA_CDLXSIDEGAP3METHODS(int startIdx, int endIdx, const double inOpen[], const double inHigh[], const double inLow[], const double inClose[], int *outBegIdx, int *outNBElement, int outInteger[])
     int TA_CDLXSIDEGAP3METHODS_Lookback()
+    TA_RetCode TA_CE(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInTimePeriod, double optInMultiplier, int *outBegIdx, int *outNBElement, double outRealLong[], double outRealShort[])
+    int TA_CE_Lookback(int optInTimePeriod, double optInMultiplier)
     TA_RetCode TA_CEIL(int startIdx, int endIdx, const double inReal[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_CEIL_Lookback()
     TA_RetCode TA_CG(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
@@ -415,6 +421,8 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_COS_Lookback()
     TA_RetCode TA_COSH(int startIdx, int endIdx, const double inReal[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_COSH_Lookback()
+    TA_RetCode TA_CPR(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int *outBegIdx, int *outNBElement, double outRealUpperBand[], double outRealMiddleBand[], double outRealLowerBand[])
+    int TA_CPR_Lookback()
     TA_RetCode TA_CRSI(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int optInStreakPeriod, int optInRankPeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_CRSI_Lookback(int optInTimePeriod, int optInStreakPeriod, int optInRankPeriod)
     TA_RetCode TA_CTI(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
@@ -457,6 +465,8 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_FRACTAL_Lookback(int optInLeftBars, int optInRightBars)
     TA_RetCode TA_FRAMA(int startIdx, int endIdx, const double inHigh[], const double inLow[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_FRAMA_Lookback(int optInTimePeriod)
+    TA_RetCode TA_GATOR(int startIdx, int endIdx, const double inHigh[], const double inLow[], int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift, int *outBegIdx, int *outNBElement, double outUpper[], double outLower[])
+    int TA_GATOR_Lookback(int optInJawPeriod, int optInJawShift, int optInTeethPeriod, int optInTeethShift, int optInLipsPeriod, int optInLipsShift)
     TA_RetCode TA_HA(int startIdx, int endIdx, const double inOpen[], const double inHigh[], const double inLow[], const double inClose[], int *outBegIdx, int *outNBElement, double outHAOpen[], double outHAHigh[], double outHALow[], double outHAClose[])
     int TA_HA_Lookback()
     TA_RetCode TA_HMA(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
@@ -513,6 +523,10 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_MACDEXT_Lookback(int optInFastPeriod, TA_MAType optInFastMAType, int optInSlowPeriod, TA_MAType optInSlowMAType, int optInSignalPeriod, TA_MAType optInSignalMAType)
     TA_RetCode TA_MACDFIX(int startIdx, int endIdx, const double inReal[], int optInSignalPeriod, int *outBegIdx, int *outNBElement, double outMACD[], double outMACDSignal[], double outMACDHist[])
     int TA_MACDFIX_Lookback(int optInSignalPeriod)
+    TA_RetCode TA_MACDV(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod, int *outBegIdx, int *outNBElement, double outMACDV[], double outMACDVSignal[], double outMACDVHist[])
+    int TA_MACDV_Lookback(int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod)
+    TA_RetCode TA_MAENV(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInPercentUp, double optInPercentDn, TA_MAType optInMAType, int *outBegIdx, int *outNBElement, double outRealUpperBand[], double outRealMiddleBand[], double outRealLowerBand[])
+    int TA_MAENV_Lookback(int optInTimePeriod, double optInPercentUp, double optInPercentDn, TA_MAType optInMAType)
     TA_RetCode TA_MAMA(int startIdx, int endIdx, const double inReal[], double optInFastLimit, double optInSlowLimit, int *outBegIdx, int *outNBElement, double outMAMA[], double outFAMA[])
     int TA_MAMA_Lookback(double optInFastLimit, double optInSlowLimit)
     TA_RetCode TA_MARKETFI(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inVolume[], int *outBegIdx, int *outNBElement, double outReal[])
@@ -573,6 +587,8 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_PPO_Lookback(int optInFastPeriod, int optInSlowPeriod, TA_MAType optInMAType)
     TA_RetCode TA_PSO(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInFastK_Period, int optInEMAPeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_PSO_Lookback(int optInFastK_Period, int optInEMAPeriod)
+    TA_RetCode TA_PSY(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_PSY_Lookback(int optInTimePeriod)
     TA_RetCode TA_PVI(int startIdx, int endIdx, const double inClose[], const double inVolume[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_PVI_Lookback()
     TA_RetCode TA_PVO(int startIdx, int endIdx, const double inVolume[], int optInFastPeriod, int optInSlowPeriod, TA_MAType optInMAType, int *outBegIdx, int *outNBElement, double outReal[])
@@ -605,20 +621,28 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_SAR_Lookback(double optInAcceleration, double optInMaximum)
     TA_RetCode TA_SAREXT(int startIdx, int endIdx, const double inHigh[], const double inLow[], double optInStartValue, double optInOffsetOnReverse, double optInAccelerationInitLong, double optInAccelerationLong, double optInAccelerationMaxLong, double optInAccelerationInitShort, double optInAccelerationShort, double optInAccelerationMaxShort, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SAREXT_Lookback(double optInStartValue, double optInOffsetOnReverse, double optInAccelerationInitLong, double optInAccelerationLong, double optInAccelerationMaxLong, double optInAccelerationInitShort, double optInAccelerationShort, double optInAccelerationMaxShort)
+    TA_RetCode TA_SHARPE(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInRiskFreeRate, double optInAnnualization, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_SHARPE_Lookback(int optInTimePeriod, double optInRiskFreeRate, double optInAnnualization)
     TA_RetCode TA_SI(int startIdx, int endIdx, const double inOpen[], const double inHigh[], const double inLow[], const double inClose[], double optInLimitMove, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SI_Lookback(double optInLimitMove)
     TA_RetCode TA_SIN(int startIdx, int endIdx, const double inReal[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SIN_Lookback()
     TA_RetCode TA_SINH(int startIdx, int endIdx, const double inReal[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SINH_Lookback()
+    TA_RetCode TA_SKEW(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_SKEW_Lookback(int optInTimePeriod)
     TA_RetCode TA_SMA(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SMA_Lookback(int optInTimePeriod)
     TA_RetCode TA_SMI(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInTimePeriod, int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod, int *outBegIdx, int *outNBElement, double outSMI[], double outSMISignal[])
     int TA_SMI_Lookback(int optInTimePeriod, int optInFastPeriod, int optInSlowPeriod, int optInSignalPeriod)
+    TA_RetCode TA_SORTINO(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInMAR, double optInAnnualization, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_SORTINO_Lookback(int optInTimePeriod, double optInMAR, double optInAnnualization)
     TA_RetCode TA_SQRT(int startIdx, int endIdx, const double inReal[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_SQRT_Lookback()
     TA_RetCode TA_SQZMOM(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInBBPeriod, double optInNbDev, int optInKCPeriod, double optInFactorWide, double optInFactorNormal, double optInFactorNarrow, int *outBegIdx, int *outNBElement, double outMomentum[], int outSqueeze[])
     int TA_SQZMOM_Lookback(int optInBBPeriod, double optInNbDev, int optInKCPeriod, double optInFactorWide, double optInFactorNormal, double optInFactorNarrow)
+    TA_RetCode TA_SSF(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_SSF_Lookback(int optInTimePeriod)
     TA_RetCode TA_STC(int startIdx, int endIdx, const double inReal[], int optInFastPeriod, int optInSlowPeriod, int optInCyclePeriod, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_STC_Lookback(int optInFastPeriod, int optInSlowPeriod, int optInCyclePeriod)
     TA_RetCode TA_STDDEV(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInNbDev, int *outBegIdx, int *outNBElement, double outReal[])
@@ -665,6 +689,10 @@ cdef extern from "ta-lib/ta_func.h" nogil:
     int TA_TSI_Lookback(int optInFirstPeriod, int optInSecondPeriod)
     TA_RetCode TA_TYPPRICE(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int *outBegIdx, int *outNBElement, double outReal[])
     int TA_TYPPRICE_Lookback()
+    TA_RetCode TA_ULCER(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_ULCER_Lookback(int optInTimePeriod)
+    TA_RetCode TA_ULCER_ROLL(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, int *outBegIdx, int *outNBElement, double outReal[])
+    int TA_ULCER_ROLL_Lookback(int optInTimePeriod)
     TA_RetCode TA_ULTOSC(int startIdx, int endIdx, const double inHigh[], const double inLow[], const double inClose[], int optInTimePeriod1, int optInTimePeriod2, int optInTimePeriod3, int *outBegIdx, int *outNBElement, double outReal[])
     int TA_ULTOSC_Lookback(int optInTimePeriod1, int optInTimePeriod2, int optInTimePeriod3)
     TA_RetCode TA_VAR(int startIdx, int endIdx, const double inReal[], int optInTimePeriod, double optInNbDev, int *outBegIdx, int *outNBElement, double outReal[])
