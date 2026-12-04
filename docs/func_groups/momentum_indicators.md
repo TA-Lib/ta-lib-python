@@ -133,6 +133,11 @@ real = FOSC(close, timeperiod=5)
 swinghigh, swinglow = FRACTAL(high, low, leftbars=2, rightbars=2)
 ```
 
+### GATOR - Gator Oscillator
+```python
+upper, lower = GATOR(high, low, jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3)
+```
+
 ### IBS - Internal Bar Strength
 ```python
 real = IBS(high, low, close)
@@ -171,6 +176,11 @@ macd, macdsignal, macdhist = MACDEXT(close, fastperiod=12, fastmatype=0, slowper
 ### MACDFIX - Moving Average Convergence/Divergence Fix 12/26
 ```python
 macd, macdsignal, macdhist = MACDFIX(close, signalperiod=9)
+```
+
+### MACDV - MACD-V, Volatility Normalised Momentum
+```python
+macdv, macdvsignal, macdvhist = MACDV(high, low, close, fastperiod=12, slowperiod=26, signalperiod=9)
 ```
 
 ### MFI - Money Flow Index
@@ -215,6 +225,11 @@ real = PPO(close, fastperiod=12, slowperiod=26, matype=1)
 ### PSO - Premier Stochastic Oscillator
 ```python
 real = PSO(high, low, close, fastk_period=8, emaperiod=5)
+```
+
+### PSY - Psychological Line
+```python
+real = PSY(close, timeperiod=12)
 ```
 
 ### QSTICK - Qstick

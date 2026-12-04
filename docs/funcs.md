@@ -15,9 +15,12 @@
 
 ```
 ACCBANDS             Acceleration Bands
+ALLIGATOR            Williams Alligator
 ALMA                 Arnaud Legoux Moving Average
 BBANDS               Bollinger Bands
+CE                   Chandelier Exit
 CKSP                 Chande Kroll Stop
+CPR                  Central Pivot Range
 DEMA                 Double Exponential Moving Average
 DONCHIAN             Donchian Channels
 EMA                  Exponential Moving Average
@@ -28,6 +31,7 @@ ICHIMOKU             Ichimoku Kinko Hyo
 KAMA                 Kaufman Adaptive Moving Average
 KC                   Keltner Channels
 MA                   Moving average
+MAENV                Moving Average Envelope
 MAMA                 MESA Adaptive Moving Average
 MAVP                 Moving average with variable period
 MCGD                 McGinley Dynamic
@@ -37,6 +41,7 @@ RMA                  Wilder's Smoothed Moving Average
 SAR                  Parabolic SAR
 SAREXT               Parabolic SAR - Extended
 SMA                  Simple Moving Average
+SSF                  Ehlers SuperSmoother Filter
 SUPERTREND           SuperTrend
 SWAK_BUTTER          Swiss Army Knife - Butterworth Filter
 SWAK_GAUSS           Swiss Army Knife - Gaussian Filter
@@ -79,6 +84,7 @@ ERI                  Elder Ray Index (Bull Power / Bear Power)
 FISHER               Fisher Transform
 FOSC                 Forecast Oscillator
 FRACTAL              Williams Fractal
+GATOR                Gator Oscillator
 IBS                  Internal Bar Strength
 IMI                  Intraday Momentum Index
 KDJ                  KDJ Stochastic
@@ -87,6 +93,7 @@ KSTEXT               Know Sure Thing with controllable MA type
 MACD                 Moving Average Convergence/Divergence
 MACDEXT              MACD with controllable MA type
 MACDFIX              Moving Average Convergence/Divergence Fix 12/26
+MACDV                MACD-V, Volatility Normalised Momentum
 MFI                  Money Flow Index
 MINUS_DI             Minus Directional Indicator
 MINUS_DM             Minus Directional Movement
@@ -95,6 +102,7 @@ PLUS_DI              Plus Directional Indicator
 PLUS_DM              Plus Directional Movement
 PPO                  Percentage Price Oscillator
 PSO                  Premier Stochastic Oscillator
+PSY                  Psychological Line
 QSTICK               Qstick
 ROC                  Rate of change : ((price/prevPrice)-1)*100
 ROCP                 Rate of change Percentage: (price-prevPrice)/prevPrice
@@ -175,6 +183,8 @@ ROGERSSATCHELL       Rogers-Satchell Volatility
 RVI                  Relative Volatility Index
 RVIR                 Relative Volatility Index, refined high/low form
 TRANGE               True Range
+ULCER                Ulcer Index
+ULCER_ROLL           Ulcer Index, rolling high
 ```
 
 #### [Pattern Recognition](func_groups/pattern_recognition.md)
@@ -256,6 +266,9 @@ LINEARREG_SLOPE      Linear Regression Slope
 MEDIAN               Rolling Median
 PERCENTILE           Percentile (nearest rank)
 PERCENTRANK          Percent Rank
+SHARPE               Rolling Sharpe Ratio
+SKEW                 Rolling Skewness
+SORTINO              Rolling Sortino Ratio
 STDDEV               Standard Deviation
 TSF                  Time Series Forecast
 VAR                  Variance
