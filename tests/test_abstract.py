@@ -221,6 +221,16 @@ def test_flags_newer_than_0_8_1():
     assert 'Input must be positive' in ln_flags
 
 
+def test_input_flags_name_only_price_series():
+    # TA-Lib C 0.8.4 adds sign flags (0x100, 0x200, 0x400) to an input's flags
+    # word, and a later release may add more bits: none names a price series.
+    series = talib._ta_lib._input_price_series
+    assert series(0) is None
+    assert series(0x100 | 0x200 | 0x400) is None
+    assert series(0x2 | 0x4 | 0x8 | 0x100 | 0x400) == ['high', 'low', 'close']
+    assert series(0x8 | 0x10000) == ['close']
+
+
 def test_input_names():
     expected = OrderedDict([('price', 'close')])
     assert expected == abstract.Function('MAMA').input_names
