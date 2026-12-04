@@ -20,6 +20,7 @@ class MA_Type(Enum):
     RMA = 13
     VIDYA = 14
     ALMA = 15
+    SSF = 16
 
 UNSTABLE_AUTO_PREC_4: int
 UNSTABLE_AUTO_PREC_8: int
@@ -229,6 +230,44 @@ def ZIGZAG(
         sensitivity: float= 5.0,
         mintrendlength: int= 1
         )-> Tuple[NDArray[np.float64], NDArray[np.int32], NDArray[np.int32]]: ...
+
+def ALLIGATOR(
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        jawperiod: int= 13,
+        jawshift: int= 8,
+        teethperiod: int= 8,
+        teethshift: int= 5,
+        lipsperiod: int= 5,
+        lipsshift: int= 3
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]: ...
+
+def CE(
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        close: NDArray[np.float64],
+        timeperiod: int= 22,
+        multiplier: float= 3.0
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+
+def CPR(
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        close: NDArray[np.float64]
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]: ...
+
+def MAENV(
+        real: NDArray[np.float64],
+        timeperiod: int= 20,
+        percentup: float= 10.0,
+        percentdn: float= 10.0,
+        matype: MA_Type = MA_Type.SMA
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]: ...
+
+def SSF(
+        real: NDArray[np.float64],
+        timeperiod: int= 10
+        )-> NDArray[np.float64]: ...
 
 #Momentum Indicator Functions
 
@@ -671,6 +710,31 @@ def WAVETREND(
         signalperiod: int= 4
         )-> Tuple[NDArray[np.float64], NDArray[np.float64]]: ...
 
+def GATOR(
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        jawperiod: int= 13,
+        jawshift: int= 8,
+        teethperiod: int= 8,
+        teethshift: int= 5,
+        lipsperiod: int= 5,
+        lipsshift: int= 3
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+
+def MACDV(
+        high: NDArray[np.float64],
+        low: NDArray[np.float64],
+        close: NDArray[np.float64],
+        fastperiod: int= 12,
+        slowperiod: int= 26,
+        signalperiod: int= 9
+        )-> Tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]: ...
+
+def PSY(
+        real: NDArray[np.float64],
+        timeperiod: int= 12
+        )-> NDArray[np.float64]: ...
+
 #Volume Indicator Functions
 
 def AD(
@@ -844,6 +908,16 @@ def RVIR(
         low: NDArray[np.float64],
         timeperiod: int= 14,
         stddevperiod: int= 10
+        )-> NDArray[np.float64]: ...
+
+def ULCER(
+        real: NDArray[np.float64],
+        timeperiod: int= 14
+        )-> NDArray[np.float64]: ...
+
+def ULCER_ROLL(
+        real: NDArray[np.float64],
+        timeperiod: int= 14
         )-> NDArray[np.float64]: ...
 
 # Price Transform Functions
@@ -1413,6 +1487,25 @@ def KURTOSIS(
 def MEDIAN(
         real: NDArray[np.float64],
         timeperiod: int= 30
+        )-> NDArray[np.float64]: ...
+
+def SHARPE(
+        real: NDArray[np.float64],
+        timeperiod: int= 20,
+        riskfreerate: float= 0.0,
+        annualization: float= 252.0
+        )-> NDArray[np.float64]: ...
+
+def SKEW(
+        real: NDArray[np.float64],
+        timeperiod: int= 30
+        )-> NDArray[np.float64]: ...
+
+def SORTINO(
+        real: NDArray[np.float64],
+        timeperiod: int= 20,
+        mar: float= 0.0,
+        annualization: float= 252.0
         )-> NDArray[np.float64]: ...
 
 # Math Transform Functions

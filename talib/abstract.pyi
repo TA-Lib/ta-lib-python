@@ -892,6 +892,27 @@ def FRACTAL(real: Union[pd.Series, np.ndarray], leftbars=2, rightbars=2) -> Tupl
 @overload
 def FRACTAL(real: pd.DataFrame, leftbars=2, rightbars=2) -> pd.DataFrame: ...
 
+"""GATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+Gator Oscillator (Momentum Indicators)
+
+Inputs:
+    prices: ['high', 'low']
+Parameters:
+    jawperiod: 13
+    jawshift: 8
+    teethperiod: 8
+    teethshift: 5
+    lipsperiod: 5
+    lipsshift: 3
+Outputs:
+    upper
+    lower"""
+@overload
+def GATOR(real: Union[pd.Series, np.ndarray], jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3) -> Tuple[np.ndarray, np.ndarray]: ...
+@overload
+def GATOR(real: pd.DataFrame, jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3) -> pd.DataFrame: ...
+
 """IBS(high, low, close)
 
 Internal Bar Strength (Momentum Indicators)
@@ -1049,6 +1070,25 @@ def MACDFIX(real: Union[pd.Series, np.ndarray], signalperiod=9) -> Tuple[np.ndar
 @overload
 def MACDFIX(real: pd.DataFrame, signalperiod=9) -> pd.DataFrame: ...
 
+"""MACDV(high, low, close[, fastperiod=?, slowperiod=?, signalperiod=?])
+
+MACD-V, Volatility Normalised Momentum (Momentum Indicators)
+
+Inputs:
+    prices: ['high', 'low', 'close']
+Parameters:
+    fastperiod: 12
+    slowperiod: 26
+    signalperiod: 9
+Outputs:
+    macdv
+    macdvsignal
+    macdvhist"""
+@overload
+def MACDV(real: Union[pd.Series, np.ndarray], fastperiod=12, slowperiod=26, signalperiod=9) -> Tuple[np.ndarray, np.ndarray, np.ndarray]: ...
+@overload
+def MACDV(real: pd.DataFrame, fastperiod=12, slowperiod=26, signalperiod=9) -> pd.DataFrame: ...
+
 """MFI(high, low, close, volume[, timeperiod=?])
 
 Money Flow Index (Momentum Indicators)
@@ -1171,6 +1211,21 @@ Outputs:
 def PSO(real: Union[pd.Series, np.ndarray], fastk_period=8, emaperiod=5) -> np.ndarray: ...
 @overload
 def PSO(real: pd.DataFrame, fastk_period=8, emaperiod=5) -> pd.Series: ...
+
+"""PSY(real[, timeperiod=?])
+
+Psychological Line (Momentum Indicators)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 12
+Outputs:
+    real"""
+@overload
+def PSY(real: Union[pd.Series, np.ndarray], timeperiod=12) -> np.ndarray: ...
+@overload
+def PSY(real: pd.DataFrame, timeperiod=12) -> pd.Series: ...
 
 """QSTICK(open, close[, timeperiod=?])
 
@@ -1533,6 +1588,28 @@ def ACCBANDS(real: Union[pd.Series, np.ndarray], timeperiod=20) -> Tuple[np.ndar
 @overload
 def ACCBANDS(real: pd.DataFrame, timeperiod=20) -> pd.DataFrame: ...
 
+"""ALLIGATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+Williams Alligator (Overlap Studies)
+
+Inputs:
+    prices: ['high', 'low']
+Parameters:
+    jawperiod: 13
+    jawshift: 8
+    teethperiod: 8
+    teethshift: 5
+    lipsperiod: 5
+    lipsshift: 3
+Outputs:
+    jaw
+    teeth
+    lips"""
+@overload
+def ALLIGATOR(real: Union[pd.Series, np.ndarray], jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3) -> Tuple[np.ndarray, np.ndarray, np.ndarray]: ...
+@overload
+def ALLIGATOR(real: pd.DataFrame, jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3) -> pd.DataFrame: ...
+
 """ALMA(real[, timeperiod=?, sigma=?, offset=?])
 
 Arnaud Legoux Moving Average (Overlap Studies)
@@ -1570,6 +1647,23 @@ def BBANDS(real: Union[pd.Series, np.ndarray], timeperiod=20, nbdevup=2.0, nbdev
 @overload
 def BBANDS(real: pd.DataFrame, timeperiod=20, nbdevup=2.0, nbdevdn=2.0, matype=0) -> pd.DataFrame: ...
 
+"""CE(high, low, close[, timeperiod=?, multiplier=?])
+
+Chandelier Exit (Overlap Studies)
+
+Inputs:
+    prices: ['high', 'low', 'close']
+Parameters:
+    timeperiod: 22
+    multiplier: 3.0
+Outputs:
+    long
+    short"""
+@overload
+def CE(real: Union[pd.Series, np.ndarray], timeperiod=22, multiplier=3.0) -> Tuple[np.ndarray, np.ndarray]: ...
+@overload
+def CE(real: pd.DataFrame, timeperiod=22, multiplier=3.0) -> pd.DataFrame: ...
+
 """CKSP(high, low, close[, timeperiod=?, multiplier=?, stopperiod=?])
 
 Chande Kroll Stop (Overlap Studies)
@@ -1587,6 +1681,21 @@ Outputs:
 def CKSP(real: Union[pd.Series, np.ndarray], timeperiod=10, multiplier=1.0, stopperiod=9) -> Tuple[np.ndarray, np.ndarray]: ...
 @overload
 def CKSP(real: pd.DataFrame, timeperiod=10, multiplier=1.0, stopperiod=9) -> pd.DataFrame: ...
+
+"""CPR(high, low, close)
+
+Central Pivot Range (Overlap Studies)
+
+Inputs:
+    prices: ['high', 'low', 'close']
+Outputs:
+    upperband
+    middleband
+    lowerband"""
+@overload
+def CPR(real: Union[pd.Series, np.ndarray]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]: ...
+@overload
+def CPR(real: pd.DataFrame) -> pd.DataFrame: ...
 
 """DEMA(real[, timeperiod=?])
 
@@ -1748,6 +1857,26 @@ def MA(real: Union[pd.Series, np.ndarray], timeperiod=30, matype=0) -> np.ndarra
 @overload
 def MA(real: pd.DataFrame, timeperiod=30, matype=0) -> pd.Series: ...
 
+"""MAENV(real[, timeperiod=?, percentup=?, percentdn=?, matype=?])
+
+Moving Average Envelope (Overlap Studies)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 20
+    percentup: 10.0
+    percentdn: 10.0
+    matype: 0 (Simple Moving Average)
+Outputs:
+    upperband
+    middleband
+    lowerband"""
+@overload
+def MAENV(real: Union[pd.Series, np.ndarray], timeperiod=20, percentup=10.0, percentdn=10.0, matype=0) -> Tuple[np.ndarray, np.ndarray, np.ndarray]: ...
+@overload
+def MAENV(real: pd.DataFrame, timeperiod=20, percentup=10.0, percentdn=10.0, matype=0) -> pd.DataFrame: ...
+
 """MAMA(real[, fastlimit=?, slowlimit=?])
 
 MESA Adaptive Moving Average (Overlap Studies)
@@ -1895,6 +2024,21 @@ Outputs:
 def SMA(real: Union[pd.Series, np.ndarray], timeperiod=30) -> np.ndarray: ...
 @overload
 def SMA(real: pd.DataFrame, timeperiod=30) -> pd.Series: ...
+
+"""SSF(real[, timeperiod=?])
+
+Ehlers SuperSmoother Filter (Overlap Studies)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 10
+Outputs:
+    real"""
+@overload
+def SSF(real: Union[pd.Series, np.ndarray], timeperiod=10) -> np.ndarray: ...
+@overload
+def SSF(real: pd.DataFrame, timeperiod=10) -> pd.Series: ...
 
 """SUPERTREND(high, low, close[, timeperiod=?, multiplier=?])
 
@@ -3112,6 +3256,55 @@ def PERCENTRANK(real: Union[pd.Series, np.ndarray], timeperiod=100) -> np.ndarra
 @overload
 def PERCENTRANK(real: pd.DataFrame, timeperiod=100) -> pd.Series: ...
 
+"""SHARPE(real[, timeperiod=?, riskfreerate=?, annualization=?])
+
+Rolling Sharpe Ratio (Statistic Functions)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 20
+    riskfreerate: 0.0
+    annualization: 252.0
+Outputs:
+    real"""
+@overload
+def SHARPE(real: Union[pd.Series, np.ndarray], timeperiod=20, riskfreerate=0.0, annualization=252.0) -> np.ndarray: ...
+@overload
+def SHARPE(real: pd.DataFrame, timeperiod=20, riskfreerate=0.0, annualization=252.0) -> pd.Series: ...
+
+"""SKEW(real[, timeperiod=?])
+
+Rolling Skewness (Statistic Functions)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 30
+Outputs:
+    real"""
+@overload
+def SKEW(real: Union[pd.Series, np.ndarray], timeperiod=30) -> np.ndarray: ...
+@overload
+def SKEW(real: pd.DataFrame, timeperiod=30) -> pd.Series: ...
+
+"""SORTINO(real[, timeperiod=?, mar=?, annualization=?])
+
+Rolling Sortino Ratio (Statistic Functions)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 20
+    mar: 0.0
+    annualization: 252.0
+Outputs:
+    real"""
+@overload
+def SORTINO(real: Union[pd.Series, np.ndarray], timeperiod=20, mar=0.0, annualization=252.0) -> np.ndarray: ...
+@overload
+def SORTINO(real: pd.DataFrame, timeperiod=20, mar=0.0, annualization=252.0) -> pd.Series: ...
+
 """STDDEV(real[, timeperiod=?, nbdev=?])
 
 Standard Deviation (Statistic Functions)
@@ -3332,6 +3525,36 @@ Outputs:
 def TRANGE(real: Union[pd.Series, np.ndarray]) -> np.ndarray: ...
 @overload
 def TRANGE(real: pd.DataFrame) -> pd.Series: ...
+
+"""ULCER(real[, timeperiod=?])
+
+Ulcer Index (Volatility Indicators)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 14
+Outputs:
+    real"""
+@overload
+def ULCER(real: Union[pd.Series, np.ndarray], timeperiod=14) -> np.ndarray: ...
+@overload
+def ULCER(real: pd.DataFrame, timeperiod=14) -> pd.Series: ...
+
+"""ULCER_ROLL(real[, timeperiod=?])
+
+Ulcer Index, rolling high (Volatility Indicators)
+
+Inputs:
+    real: (any ndarray)
+Parameters:
+    timeperiod: 14
+Outputs:
+    real"""
+@overload
+def ULCER_ROLL(real: Union[pd.Series, np.ndarray], timeperiod=14) -> np.ndarray: ...
+@overload
+def ULCER_ROLL(real: pd.DataFrame, timeperiod=14) -> pd.Series: ...
 
 """AD(high, low, close, volume)
 
