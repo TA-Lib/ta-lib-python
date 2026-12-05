@@ -1,7 +1,36 @@
 0.8.4
 =====
 
-- [NEW]: Improve performance when using pandas by reducing float array copies.
+- [NEW]: Update to TA-Lib C 0.8.4.
+
+- [NEW]: This includes new TA functions: ALLIGATOR, CE, CPR, GATOR, MACDV,
+  MAENV, PSY, SHARPE, SKEW, SORTINO, SSF, ULCER, ULCER_ROLL.
+
+- [NEW]: Additional moving average type ``MA_Type.SSF`` and unstable period
+  ``'SSF'`` for ``set_unstable_period()`` and ``get_unstable_period()``.
+
+- [NEW]: Improve performance when using pandas and Polars by skipping
+  unnecessary float64 array copies in the Function, Abstract, and Streaming
+  APIs.
+
+- [NEW]: Describe TA-Lib C's bar index, segmented line, and color pattern
+  output flags in the Abstract API.
+
+- [FIX]: Accept pandas and Polars ``DataFrame`` inputs in
+  ``abstract.Function.run()``.
+
+- [FIX]: Name abstract input price series using only ``TA_IN_PRICE_*`` flag
+  bits so TA-Lib C 0.8.4 input sign flags do not break default price series
+  resolution.
+
+- [CHANGE]: Linux wheels now build the Cython extension with Python's
+  optimization flags (stripped after repair), macOS wheels use
+  ``cibuildwheel``'s default deployment targets for broader OS compatibility,
+  Python 3.10 wheels are built again, and Python 3.15 is listed in package
+  metadata.
+
+- [CHANGE]: Use platform-specific search paths when building against a system
+  TA-Lib C installation.
 
 0.8.3
 =====
