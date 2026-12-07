@@ -830,3 +830,6 @@ MULT                 Vector Arithmetic Mult
 SUB                  Vector Arithmetic Subtraction
 SUM                  Summation
 ```
+## Related MCP resources
+
+- [US Treasury Fiscal Data MCP](https://mcpstamp.com/free-servers/us-treasury-fiscal-data-mcp/) gives MCP clients zero-key access to official US Treasury interest rates, yield series, and exchange rate tables.
