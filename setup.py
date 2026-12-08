@@ -16,8 +16,8 @@ from setuptools import setup, Extension
 
 import numpy
 
-TALIB_C_VERSION = '0.8.3'
-TALIB_C_SHA256 = '28b1179b178a0db15f3dad0d846ef77f18eb06db5dfc5b5a8ca153a9ea5d84e6'
+TALIB_C_VERSION = '0.8.4'
+TALIB_C_SHA256 = 'e8f8f5a61e6b0981d2314485d5151660735828ba461fbd7ebced1d1312edcae3'
 
 
 def talib_source(directory):
@@ -55,7 +55,7 @@ def build_talib(directory, plat_name):
         '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
         f'-DCMAKE_INSTALL_PREFIX={prefix}',
         '-DBUILD_SHARED_LIBS=OFF', '-DBUILD_STATIC_LIBS=ON',
-        '-DBUILD_DEV_TOOLS=OFF', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
+        '-DBUILD_TESTING=OFF', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
     ]
     if sys.platform == 'win32':
         args += ['-A', {'win32': 'Win32', 'win-amd64': 'x64',

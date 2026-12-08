@@ -138,8 +138,10 @@ def test_info():
         'input_names': OrderedDict([('price', 'open')]),
         'name': 'STOCHRSI',
         'output_flags': OrderedDict([
-            ('fastk', ['Line']),
-            ('fastd', ['Line']),
+            ('fastk', ['Line', 'Output can be positive',
+                       'Output can be zero']),
+            ('fastd', ['Dashed Line', 'Output can be positive',
+                       'Output can be negative', 'Output can be zero']),
             ]),
         'output_names': ['fastk', 'fastd'],
         'parameters': OrderedDict([
@@ -180,7 +182,9 @@ _TA_VERSION = tuple(int(p) for p in talib.__ta_version__.split()[0].split(b'.'))
 @pytest.mark.skipif(_TA_VERSION < (0, 8, 2),
                     reason='these flags are newer than TA-Lib C 0.8.1')
 def test_flags_newer_than_0_8_1():
-    pattern = ['Line',
+    # From 0.8.4 a pattern output carries no display hint.
+    line = ['Line'] if _TA_VERSION < (0, 8, 4) else []
+    pattern = line + [
                'Bull/Bear Pattern (Bearish < 0, Neutral = 0, Bullish > 0)',
                'Output can be positive',
                'Output can be negative',
@@ -189,7 +193,7 @@ def test_flags_newer_than_0_8_1():
         ('integer', pattern + ['Weak Pattern (+/-80 = a weaker form of the pattern)']),
         ])
     assert abstract.Function('CDLHIKKAKE').output_flags == OrderedDict([
-        ('integer', ['Line',
+        ('integer', line + [
                      'Bull/Bear Pattern (Bearish < 0, Neutral = 0, Bullish > 0)',
                      'Confirmation Pattern (+/-200 = this bar confirms an earlier pattern)',
                      'Output can be positive',
@@ -200,12 +204,31 @@ def test_flags_newer_than_0_8_1():
     dpo = abstract.Function('DPO')
     assert 'An output is display-shifted' in dpo.function_flags
     assert dpo.output_flags == OrderedDict([
-        ('real', ['Line', 'Output is display-shifted']),
+        ('real', ['Line', 'Output can be positive', 'Output can be negative',
+                  'Output can be zero', 'Output is display-shifted']),
         ])
+
+    if _TA_VERSION >= (0, 8, 4):
+        assert abstract.Function('CDLSPINNINGTOP').output_flags == OrderedDict([
+            ('integer', ['Output can be positive',
+                         'Output can be negative',
+                         'Output can be zero',
+                         'Color Pattern (Black candle < 0, None = 0, White candle > 0)']),
+            ])
 
     ln_flags = abstract.Function('LN').function_flags
     assert 'Uses a transcendental math function' in ln_flags
     assert 'Input must be positive' in ln_flags
+
+
+def test_input_flags_name_only_price_series():
+    # TA-Lib C 0.8.4 adds sign flags (0x100, 0x200, 0x400) to an input's flags
+    # word, and a later release may add more bits: none names a price series.
+    series = talib._ta_lib._input_price_series
+    assert series(0) is None
+    assert series(0x100 | 0x200 | 0x400) is None
+    assert series(0x2 | 0x4 | 0x8 | 0x100 | 0x400) == ['high', 'low', 'close']
+    assert series(0x8 | 0x10000) == ['close']
 
 
 def test_input_names():

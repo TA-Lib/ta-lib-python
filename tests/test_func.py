@@ -17,8 +17,8 @@ def test_talib_version():
 
 
 def test_num_functions():
-    assert len(talib.get_functions()) == 237
-    assert len(talib.__TA_FUNCTION_NAMES__) == 237
+    assert len(talib.get_functions()) == 250
+    assert len(talib.__TA_FUNCTION_NAMES__) == 250
 
 
 def test_every_grouped_function_is_bound():
@@ -155,6 +155,7 @@ def _unstable_period_cases():
         'SWAK_2PHP': lambda: func.SWAK_2PHP(close),
         'SWAK_BP': lambda: func.SWAK_BP(close),
         'FISHER': lambda: func.FISHER(high, low)[0],
+        'SSF': lambda: func.SSF(close),
     }
 
 
@@ -435,6 +436,7 @@ def test_func_and_abstract_agree():
     (talib.MA_Type.RMA, 'RMA', {}),
     (talib.MA_Type.VIDYA, 'VIDYA', {'cmoperiod': 15}),
     (talib.MA_Type.ALMA, 'ALMA', {}),
+    (talib.MA_Type.SSF, 'SSF', {}),
 ])
 def test_MA_dispatches_to_the_new_types(matype, name, kwargs):
     a = np.cumsum(np.random.RandomState(3).randn(200)) + 100.0

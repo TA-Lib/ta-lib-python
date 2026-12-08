@@ -531,6 +531,59 @@ def ADXR( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def ALLIGATOR( np.ndarray high not None , np.ndarray low not None , int jawperiod=-2**31 , int jawshift=-2**31 , int teethperiod=-2**31 , int teethshift=-2**31 , int lipsperiod=-2**31 , int lipsshift=-2**31 ):
+    """ ALLIGATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+    Williams Alligator (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low']
+    Parameters:
+        jawperiod: 13
+        jawshift: 8
+        teethperiod: 8
+        teethshift: 5
+        lipsperiod: 5
+        lipsshift: 3
+    Outputs:
+        jaw
+        teeth
+        lips
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outjaw
+        np.ndarray outteeth
+        np.ndarray outlips
+    high = check_array(high)
+    low = check_array(low)
+    length = check_length2(high, low)
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_ALLIGATOR_Lookback( jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift )
+        outjaw = make_double_array(length, lookback)
+        outteeth = make_double_array(length, lookback)
+        outlips = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_ALLIGATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outjaw.data)+lookback , <double *>(outteeth.data)+lookback , <double *>(outlips.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_ALLIGATOR", retCode)
+    return outjaw , outteeth , outlips 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def ALMA( np.ndarray real not None , int timeperiod=-2**31 , double sigma=6.0 , double offset=0.85 ):
     """ ALMA(real[, timeperiod=?, sigma=?, offset=?])
 
@@ -3793,6 +3846,53 @@ def CDLXSIDEGAP3METHODS( np.ndarray open not None , np.ndarray high not None , n
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def CE( np.ndarray high not None , np.ndarray low not None , np.ndarray close not None , int timeperiod=-2**31 , double multiplier=3.0 ):
+    """ CE(high, low, close[, timeperiod=?, multiplier=?])
+
+    Chandelier Exit (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Parameters:
+        timeperiod: 22
+        multiplier: 3.0
+    Outputs:
+        long
+        short
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreallong
+        np.ndarray outrealshort
+    high = check_array(high)
+    low = check_array(low)
+    close = check_array(close)
+    length = check_length3(high, low, close)
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_CE_Lookback( timeperiod , multiplier )
+        outreallong = make_double_array(length, lookback)
+        outrealshort = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_CE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outreallong.data)+lookback , <double *>(outrealshort.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_CE", retCode)
+    return outreallong , outrealshort 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def CEIL( np.ndarray real not None ):
     """ CEIL(real)
 
@@ -4294,6 +4394,53 @@ def COSH( np.ndarray real not None ):
             _ta_end_read()
     _ta_check_success("TA_COSH", retCode)
     return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def CPR( np.ndarray high not None , np.ndarray low not None , np.ndarray close not None ):
+    """ CPR(high, low, close)
+
+    Central Pivot Range (Overlap Studies)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Outputs:
+        upperband
+        middleband
+        lowerband
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outrealupperband
+        np.ndarray outrealmiddleband
+        np.ndarray outreallowerband
+    high = check_array(high)
+    low = check_array(low)
+    close = check_array(close)
+    length = check_length3(high, low, close)
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_CPR_Lookback( )
+        outrealupperband = make_double_array(length, lookback)
+        outrealmiddleband = make_double_array(length, lookback)
+        outreallowerband = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_CPR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_CPR", retCode)
+    return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
@@ -5184,6 +5331,56 @@ def FRAMA( np.ndarray high not None , np.ndarray low not None , int timeperiod=-
             _ta_end_read()
     _ta_check_success("TA_FRAMA", retCode)
     return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def GATOR( np.ndarray high not None , np.ndarray low not None , int jawperiod=-2**31 , int jawshift=-2**31 , int teethperiod=-2**31 , int teethshift=-2**31 , int lipsperiod=-2**31 , int lipsshift=-2**31 ):
+    """ GATOR(high, low[, jawperiod=?, jawshift=?, teethperiod=?, teethshift=?, lipsperiod=?, lipsshift=?])
+
+    Gator Oscillator (Momentum Indicators)
+
+    Inputs:
+        prices: ['high', 'low']
+    Parameters:
+        jawperiod: 13
+        jawshift: 8
+        teethperiod: 8
+        teethshift: 5
+        lipsperiod: 5
+        lipsshift: 3
+    Outputs:
+        upper
+        lower
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outupper
+        np.ndarray outlower
+    high = check_array(high)
+    low = check_array(low)
+    length = check_length2(high, low)
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_GATOR_Lookback( jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift )
+        outupper = make_double_array(length, lookback)
+        outlower = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_GATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outupper.data)+lookback , <double *>(outlower.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_GATOR", retCode)
+    return outupper , outlower 
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
@@ -6425,6 +6622,107 @@ def MACDFIX( np.ndarray real not None , int signalperiod=-2**31 ):
             _ta_end_read()
     _ta_check_success("TA_MACDFIX", retCode)
     return outmacd , outmacdsignal , outmacdhist 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def MACDV( np.ndarray high not None , np.ndarray low not None , np.ndarray close not None , int fastperiod=-2**31 , int slowperiod=-2**31 , int signalperiod=-2**31 ):
+    """ MACDV(high, low, close[, fastperiod=?, slowperiod=?, signalperiod=?])
+
+    MACD-V, Volatility Normalised Momentum (Momentum Indicators)
+
+    Inputs:
+        prices: ['high', 'low', 'close']
+    Parameters:
+        fastperiod: 12
+        slowperiod: 26
+        signalperiod: 9
+    Outputs:
+        macdv
+        macdvsignal
+        macdvhist
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outmacdv
+        np.ndarray outmacdvsignal
+        np.ndarray outmacdvhist
+    high = check_array(high)
+    low = check_array(low)
+    close = check_array(close)
+    length = check_length3(high, low, close)
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_MACDV_Lookback( fastperiod , slowperiod , signalperiod )
+        outmacdv = make_double_array(length, lookback)
+        outmacdvsignal = make_double_array(length, lookback)
+        outmacdvhist = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_MACDV( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacdv.data)+lookback , <double *>(outmacdvsignal.data)+lookback , <double *>(outmacdvhist.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_MACDV", retCode)
+    return outmacdv , outmacdvsignal , outmacdvhist 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def MAENV( np.ndarray real not None , int timeperiod=-2**31 , double percentup=-4e37 , double percentdn=-4e37 , int matype=0 ):
+    """ MAENV(real[, timeperiod=?, percentup=?, percentdn=?, matype=?])
+
+    Moving Average Envelope (Overlap Studies)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        percentup: 10.0
+        percentdn: 10.0
+        matype: 0 (Simple Moving Average)
+    Outputs:
+        upperband
+        middleband
+        lowerband
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outrealupperband
+        np.ndarray outrealmiddleband
+        np.ndarray outreallowerband
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_MAENV_Lookback( timeperiod , percentup , percentdn , matype )
+        outrealupperband = make_double_array(length, lookback)
+        outrealmiddleband = make_double_array(length, lookback)
+        outreallowerband = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_MAENV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , percentup , percentdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_MAENV", retCode)
+    return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
@@ -7709,6 +8007,47 @@ def PSO( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def PSY( np.ndarray real not None , int timeperiod=-2**31 ):
+    """ PSY(real[, timeperiod=?])
+
+    Psychological Line (Momentum Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 12
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_PSY_Lookback( timeperiod )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_PSY( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_PSY", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def PVI( np.ndarray close not None , np.ndarray volume not None ):
     """ PVI(close, volume)
 
@@ -8383,6 +8722,49 @@ def SAREXT( np.ndarray high not None , np.ndarray low not None , double startval
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def SHARPE( np.ndarray real not None , int timeperiod=-2**31 , double riskfreerate=-4e37 , double annualization=252.0 ):
+    """ SHARPE(real[, timeperiod=?, riskfreerate=?, annualization=?])
+
+    Rolling Sharpe Ratio (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        riskfreerate: 0.0
+        annualization: 252.0
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_SHARPE_Lookback( timeperiod , riskfreerate , annualization )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_SHARPE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , riskfreerate , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_SHARPE", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def SI( np.ndarray open not None , np.ndarray high not None , np.ndarray low not None , np.ndarray close not None , double limitmove=-4e37 ):
     """ SI(open, high, low, close[, limitmove=?])
 
@@ -8505,6 +8887,47 @@ def SINH( np.ndarray real not None ):
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def SKEW( np.ndarray real not None , int timeperiod=-2**31 ):
+    """ SKEW(real[, timeperiod=?])
+
+    Rolling Skewness (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 30
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_SKEW_Lookback( timeperiod )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_SKEW( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_SKEW", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def SMA( np.ndarray real not None , int timeperiod=-2**31 ):
     """ SMA(real[, timeperiod=?])
 
@@ -8595,6 +9018,49 @@ def SMI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def SORTINO( np.ndarray real not None , int timeperiod=-2**31 , double mar=-4e37 , double annualization=252.0 ):
+    """ SORTINO(real[, timeperiod=?, mar=?, annualization=?])
+
+    Rolling Sortino Ratio (Statistic Functions)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 20
+        mar: 0.0
+        annualization: 252.0
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_SORTINO_Lookback( timeperiod , mar , annualization )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_SORTINO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , mar , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_SORTINO", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def SQRT( np.ndarray real not None ):
     """ SQRT(real)
 
@@ -8682,6 +9148,47 @@ def SQZMOM( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
             _ta_end_read()
     _ta_check_success("TA_SQZMOM", retCode)
     return outmomentum , outsqueeze 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def SSF( np.ndarray real not None , int timeperiod=-2**31 ):
+    """ SSF(real[, timeperiod=?])
+
+    Ehlers SuperSmoother Filter (Overlap Studies)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 10
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_SSF_Lookback( timeperiod )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_SSF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_SSF", retCode)
+    return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
@@ -9658,6 +10165,88 @@ def TYPPRICE( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
 
 @wraparound(False)  # turn off relative indexing from end of lists
 @boundscheck(False) # turn off bounds-checking for entire function
+def ULCER( np.ndarray real not None , int timeperiod=-2**31 ):
+    """ ULCER(real[, timeperiod=?])
+
+    Ulcer Index (Volatility Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 14
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_ULCER_Lookback( timeperiod )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_ULCER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_ULCER", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
+def ULCER_ROLL( np.ndarray real not None , int timeperiod=-2**31 ):
+    """ ULCER_ROLL(real[, timeperiod=?])
+
+    Ulcer Index, rolling high (Volatility Indicators)
+
+    Inputs:
+        real: (any ndarray)
+    Parameters:
+        timeperiod: 14
+    Outputs:
+        real
+    """
+    cdef:
+        np.npy_intp length
+        int begidx, endidx, lookback
+        TA_RetCode retCode
+        int outbegidx
+        int outnbelement
+        np.ndarray outreal
+    real = check_array(real)
+    length = real.shape[0]
+    if length == 0:
+        return make_double_array(0, 0)
+    with nogil:
+        begidx = check_begidx1(length, <double*>(real.data))
+    endidx = <int>length - begidx - 1
+    _ta_acquire_read()
+    try:
+        with nogil:
+            lookback = begidx + lib.TA_ULCER_ROLL_Lookback( timeperiod )
+        outreal = make_double_array(length, lookback)
+        with nogil:
+            retCode = lib.TA_ULCER_ROLL( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+    finally:
+        with nogil:
+            _ta_end_read()
+    _ta_check_success("TA_ULCER_ROLL", retCode)
+    return outreal 
+
+@wraparound(False)  # turn off relative indexing from end of lists
+@boundscheck(False) # turn off bounds-checking for entire function
 def ULTOSC( np.ndarray high not None , np.ndarray low not None , np.ndarray close not None , int timeperiod1=-2**31 , int timeperiod2=-2**31 , int timeperiod3=-2**31 ):
     """ ULTOSC(high, low, close[, timeperiod1=?, timeperiod2=?, timeperiod3=?])
 
@@ -10265,4 +10854,4 @@ def ZLEMA( np.ndarray real not None , int timeperiod=-2**31 ):
     _ta_check_success("TA_ZLEMA", retCode)
     return outreal 
 
-__TA_FUNCTION_NAMES__ = ["AC","ACCBANDS","ACOS","AD","ADD","ADOSC","ADR","ADX","ADXR","ALMA","AO","APO","AROON","AROONOSC","ASI","ASIN","ATAN","ATR","AVGDEV","AVGPRICE","BBANDS","BBW","BETA","BOP","CCI","CDL2CROWS","CDL3BLACKCROWS","CDL3INSIDE","CDL3LINESTRIKE","CDL3OUTSIDE","CDL3STARSINSOUTH","CDL3WHITESOLDIERS","CDLABANDONEDBABY","CDLADVANCEBLOCK","CDLBELTHOLD","CDLBREAKAWAY","CDLCLOSINGMARUBOZU","CDLCONCEALBABYSWALL","CDLCOUNTERATTACK","CDLDARKCLOUDCOVER","CDLDOJI","CDLDOJISTAR","CDLDRAGONFLYDOJI","CDLENGULFING","CDLEVENINGDOJISTAR","CDLEVENINGSTAR","CDLGAPSIDESIDEWHITE","CDLGRAVESTONEDOJI","CDLHAMMER","CDLHANGINGMAN","CDLHARAMI","CDLHARAMICROSS","CDLHIGHWAVE","CDLHIKKAKE","CDLHIKKAKEMOD","CDLHOMINGPIGEON","CDLIDENTICAL3CROWS","CDLINNECK","CDLINVERTEDHAMMER","CDLKICKING","CDLKICKINGBYLENGTH","CDLLADDERBOTTOM","CDLLONGLEGGEDDOJI","CDLLONGLINE","CDLMARUBOZU","CDLMATCHINGLOW","CDLMATHOLD","CDLMORNINGDOJISTAR","CDLMORNINGSTAR","CDLONNECK","CDLPIERCING","CDLRICKSHAWMAN","CDLRISEFALL3METHODS","CDLSEPARATINGLINES","CDLSHOOTINGSTAR","CDLSHORTLINE","CDLSPINNINGTOP","CDLSTALLEDPATTERN","CDLSTICKSANDWICH","CDLTAKURI","CDLTASUKIGAP","CDLTHRUSTING","CDLTRISTAR","CDLUNIQUE3RIVER","CDLUPSIDEGAP2CROWS","CDLXSIDEGAP3METHODS","CEIL","CG","CHOP","CHOPTR","CKSP","CMF","CMO","CMOU","COPPOCK","CORREL","COS","COSH","CRSI","CTI","CUMSUM","CVI","DEMA","DIV","DONCHIAN","DOSC","DPO","DX","EFI","EMA","EMV","ER","ERI","EXP","FISHER","FLOOR","FOSC","FRACTAL","FRAMA","HA","HMA","HT_DCPERIOD","HT_DCPHASE","HT_PHASOR","HT_SINE","HT_TRENDLINE","HT_TRENDMODE","IBS","ICHIMOKU","IMI","KAMA","KC","KDJ","KST","KSTEXT","KURTOSIS","KVO","LINEARREG","LINEARREG_ANGLE","LINEARREG_INTERCEPT","LINEARREG_SLOPE","LN","LOG10","MA","MACD","MACDEXT","MACDFIX","MAMA","MARKETFI","MASSI","MAVP","MAX","MAXINDEX","MCGD","MEDIAN","MEDPRICE","MFI","MIDPOINT","MIDPRICE","MIN","MININDEX","MINMAX","MINMAXINDEX","MINUS_DI","MINUS_DM","MOM","MULT","NATR","NVI","OBV","PERCENTB","PERCENTILE","PERCENTRANK","PLUS_DI","PLUS_DM","PPO","PSO","PVI","PVO","PVT","QSTICK","RMA","ROC","ROCP","ROCR","ROCR100","ROGERSSATCHELL","RSI","RVI","RVIR","RVOL","SAR","SAREXT","SI","SIN","SINH","SMA","SMI","SQRT","SQZMOM","STC","STDDEV","STOCH","STOCHF","STOCHRSI","SUB","SUM","SUPERTREND","SWAK_2PHP","SWAK_BP","SWAK_BUTTER","SWAK_GAUSS","SWAK_HP","T3","TAN","TANH","TEMA","TRANGE","TRIMA","TRIX","TSF","TSI","TYPPRICE","ULTOSC","VAR","VHF","VIDYA","VORTEX","VWAP","VWMA","WAD","WAVETREND","WCLPRICE","WILLR","WMA","ZIGZAG","ZLEMA"]
+__TA_FUNCTION_NAMES__ = ["AC","ACCBANDS","ACOS","AD","ADD","ADOSC","ADR","ADX","ADXR","ALLIGATOR","ALMA","AO","APO","AROON","AROONOSC","ASI","ASIN","ATAN","ATR","AVGDEV","AVGPRICE","BBANDS","BBW","BETA","BOP","CCI","CDL2CROWS","CDL3BLACKCROWS","CDL3INSIDE","CDL3LINESTRIKE","CDL3OUTSIDE","CDL3STARSINSOUTH","CDL3WHITESOLDIERS","CDLABANDONEDBABY","CDLADVANCEBLOCK","CDLBELTHOLD","CDLBREAKAWAY","CDLCLOSINGMARUBOZU","CDLCONCEALBABYSWALL","CDLCOUNTERATTACK","CDLDARKCLOUDCOVER","CDLDOJI","CDLDOJISTAR","CDLDRAGONFLYDOJI","CDLENGULFING","CDLEVENINGDOJISTAR","CDLEVENINGSTAR","CDLGAPSIDESIDEWHITE","CDLGRAVESTONEDOJI","CDLHAMMER","CDLHANGINGMAN","CDLHARAMI","CDLHARAMICROSS","CDLHIGHWAVE","CDLHIKKAKE","CDLHIKKAKEMOD","CDLHOMINGPIGEON","CDLIDENTICAL3CROWS","CDLINNECK","CDLINVERTEDHAMMER","CDLKICKING","CDLKICKINGBYLENGTH","CDLLADDERBOTTOM","CDLLONGLEGGEDDOJI","CDLLONGLINE","CDLMARUBOZU","CDLMATCHINGLOW","CDLMATHOLD","CDLMORNINGDOJISTAR","CDLMORNINGSTAR","CDLONNECK","CDLPIERCING","CDLRICKSHAWMAN","CDLRISEFALL3METHODS","CDLSEPARATINGLINES","CDLSHOOTINGSTAR","CDLSHORTLINE","CDLSPINNINGTOP","CDLSTALLEDPATTERN","CDLSTICKSANDWICH","CDLTAKURI","CDLTASUKIGAP","CDLTHRUSTING","CDLTRISTAR","CDLUNIQUE3RIVER","CDLUPSIDEGAP2CROWS","CDLXSIDEGAP3METHODS","CE","CEIL","CG","CHOP","CHOPTR","CKSP","CMF","CMO","CMOU","COPPOCK","CORREL","COS","COSH","CPR","CRSI","CTI","CUMSUM","CVI","DEMA","DIV","DONCHIAN","DOSC","DPO","DX","EFI","EMA","EMV","ER","ERI","EXP","FISHER","FLOOR","FOSC","FRACTAL","FRAMA","GATOR","HA","HMA","HT_DCPERIOD","HT_DCPHASE","HT_PHASOR","HT_SINE","HT_TRENDLINE","HT_TRENDMODE","IBS","ICHIMOKU","IMI","KAMA","KC","KDJ","KST","KSTEXT","KURTOSIS","KVO","LINEARREG","LINEARREG_ANGLE","LINEARREG_INTERCEPT","LINEARREG_SLOPE","LN","LOG10","MA","MACD","MACDEXT","MACDFIX","MACDV","MAENV","MAMA","MARKETFI","MASSI","MAVP","MAX","MAXINDEX","MCGD","MEDIAN","MEDPRICE","MFI","MIDPOINT","MIDPRICE","MIN","MININDEX","MINMAX","MINMAXINDEX","MINUS_DI","MINUS_DM","MOM","MULT","NATR","NVI","OBV","PERCENTB","PERCENTILE","PERCENTRANK","PLUS_DI","PLUS_DM","PPO","PSO","PSY","PVI","PVO","PVT","QSTICK","RMA","ROC","ROCP","ROCR","ROCR100","ROGERSSATCHELL","RSI","RVI","RVIR","RVOL","SAR","SAREXT","SHARPE","SI","SIN","SINH","SKEW","SMA","SMI","SORTINO","SQRT","SQZMOM","SSF","STC","STDDEV","STOCH","STOCHF","STOCHRSI","SUB","SUM","SUPERTREND","SWAK_2PHP","SWAK_BP","SWAK_BUTTER","SWAK_GAUSS","SWAK_HP","T3","TAN","TANH","TEMA","TRANGE","TRIMA","TRIX","TSF","TSI","TYPPRICE","ULCER","ULCER_ROLL","ULTOSC","VAR","VHF","VIDYA","VORTEX","VWAP","VWMA","WAD","WAVETREND","WCLPRICE","WILLR","WMA","ZIGZAG","ZLEMA"]

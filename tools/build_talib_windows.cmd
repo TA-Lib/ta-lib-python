@@ -1,7 +1,7 @@
 :: Download and build TA-Lib 
 @echo on
 
-if not defined TALIB_C_VER set TALIB_C_VER=0.8.3
+if not defined TALIB_C_VER set TALIB_C_VER=0.8.4
 
 set CMAKE_GENERATOR=NMake Makefiles
 set CMAKE_BUILD_TYPE=Release

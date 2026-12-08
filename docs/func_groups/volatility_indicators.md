@@ -57,6 +57,16 @@ real = RVIR(high, low, timeperiod=14, stddevperiod=10)
 real = TRANGE(high, low, close)
 ```
 
+### ULCER - Ulcer Index
+```python
+real = ULCER(close, timeperiod=14)
+```
+
+### ULCER_ROLL - Ulcer Index, rolling high
+```python
+real = ULCER_ROLL(close, timeperiod=14)
+```
+
 
 [Documentation Index](../doc_index.md)
 [FLOAT_RIGHTAll Function Groups](../funcs.md)

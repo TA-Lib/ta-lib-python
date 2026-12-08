@@ -644,7 +644,7 @@ TA_FUNC_FLAGS = {
     1073741824: 'Output can be NaN or infinite',
 }
 
-# when flag is 0, the function (should) work on any reasonable input ndarray
+# when no TA_IN_PRICE_* bit is set, the function (should) work on any reasonable input ndarray
 TA_INPUT_FLAGS = {
     1: 'open',
     2: 'high',
@@ -654,6 +654,17 @@ TA_INPUT_FLAGS = {
     32: 'openInterest',
     64: 'timeStamp'
 }
+
+# The TA_IN_PRICE_* bits. Any other bit of an input's flags word, such as the
+# sign flags TA_IN_POSITIVE/NEGATIVE/ZERO, names no price series.
+_TA_IN_PRICE_MASK = 0x7F
+
+def _input_price_series(int flags):
+    """
+    The price series an input's flags word names, or None when it names none
+    (a real or integer input, which then takes its default series).
+    """
+    return __get_flags(flags & _TA_IN_PRICE_MASK, TA_INPUT_FLAGS)
 
 TA_OUTPUT_FLAGS = {
     1: 'Line',
@@ -672,6 +683,9 @@ TA_OUTPUT_FLAGS = {
     8192: 'Output is optional (nullable)',
     16384: 'Output is display-shifted',
     32768: 'Weak Pattern (+/-80 = a weaker form of the pattern)',
+    65536: 'Value is a bar index into the input arrays',
+    131072: 'Segmented line (never connect across a change of the integer output)',
+    262144: 'Color Pattern (Black candle < 0, None = 0, White candle > 0)',
 }
 
 def _ta_getFuncInfo(char *function_name):
@@ -719,7 +733,7 @@ def _ta_getInputParameterInfo(char *function_name, int idx):
 
     return {
         'name': name,
-        'price_series': __get_flags(info.flags, TA_INPUT_FLAGS)
+        'price_series': _input_price_series(info.flags)
     }
 
 def _ta_getOptInputParameterInfo(char *function_name, int idx):

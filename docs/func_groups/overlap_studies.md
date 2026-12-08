@@ -4,6 +4,11 @@
 upperband, middleband, lowerband = ACCBANDS(high, low, close, timeperiod=20)
 ```
 
+### ALLIGATOR - Williams Alligator
+```python
+jaw, teeth, lips = ALLIGATOR(high, low, jawperiod=13, jawshift=8, teethperiod=8, teethshift=5, lipsperiod=5, lipsshift=3)
+```
+
 ### ALMA - Arnaud Legoux Moving Average
 ```python
 real = ALMA(close, timeperiod=9, sigma=6, offset=0.85)
@@ -14,9 +19,19 @@ real = ALMA(close, timeperiod=9, sigma=6, offset=0.85)
 upperband, middleband, lowerband = BBANDS(close, timeperiod=20, nbdevup=2, nbdevdn=2, matype=0)
 ```
 
+### CE - Chandelier Exit
+```python
+long, short = CE(high, low, close, timeperiod=22, multiplier=3)
+```
+
 ### CKSP - Chande Kroll Stop
 ```python
 highstop, lowstop = CKSP(high, low, close, timeperiod=10, multiplier=1, stopperiod=9)
+```
+
+### CPR - Central Pivot Range
+```python
+upperband, middleband, lowerband = CPR(high, low, close)
 ```
 
 ### DEMA - Double Exponential Moving Average
@@ -73,6 +88,11 @@ upperband, middleband, lowerband = KC(high, low, close, timeperiod=20, atrperiod
 real = MA(close, timeperiod=30, matype=0)
 ```
 
+### MAENV - Moving Average Envelope
+```python
+upperband, middleband, lowerband = MAENV(close, timeperiod=20, percentup=10, percentdn=10, matype=0)
+```
+
 ### MAMA - MESA Adaptive Moving Average
 NOTE: The ``MAMA`` function has an unstable period.  
 ```python
@@ -119,6 +139,12 @@ real = SAREXT(high, low, startvalue=0, offsetonreverse=0, accelerationinitlong=0
 ### SMA - Simple Moving Average
 ```python
 real = SMA(close, timeperiod=30)
+```
+
+### SSF - Ehlers SuperSmoother Filter
+NOTE: The ``SSF`` function has an unstable period.  
+```python
+real = SSF(close, timeperiod=10)
 ```
 
 ### SUPERTREND - SuperTrend
