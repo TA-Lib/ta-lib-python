@@ -1,3 +1,8 @@
+0.8.5
+=====
+
+- [FIX]: Handle ``pd.NA`` conversion to ``np.nan`` in "object" pandas series 
+
 0.8.4
 =====
 
