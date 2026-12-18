@@ -147,7 +147,7 @@ for func_name in __TA_FUNCTION_NAMES__:
 
 from . import stream
 
-__version__ = '0.8.4'
+__version__ = '0.8.5'
 
 # In order to use this python library, talib (i.e. this __file__) will be
 # imported at some point, either explicitly or indirectly via talib.func
