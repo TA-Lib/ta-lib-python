@@ -37,6 +37,14 @@ except ImportError as import_error:
 
 if _pl_Series is not None or _pd_Series is not None:
 
+    def _pandas_values(series):
+        values = series.to_numpy()
+        # Object arrays can still contain pd.NA, which float() cannot convert.
+        # Leave the zero-copy float64 path alone.
+        if values.dtype.kind == 'O':
+            values = series.to_numpy(na_value=float('nan'))
+        return values.astype(float, copy=False)
+
     def _wrapper(func):
         @wraps(func)
         def wrapper(*args, **kwds):
@@ -68,9 +76,9 @@ if _pl_Series is not None or _pd_Series is not None:
                              for arg in chain(args, kwds.values())
                              if isinstance(arg, _pd_Series))
 
-                _args = [arg.to_numpy().astype(float, copy=False) if isinstance(arg, _pd_Series) else
+                _args = [_pandas_values(arg) if isinstance(arg, _pd_Series) else
                          arg for arg in args]
-                _kwds = {k: v.to_numpy().astype(float, copy=False) if isinstance(v, _pd_Series) else
+                _kwds = {k: _pandas_values(v) if isinstance(v, _pd_Series) else
                             v for k, v in kwds.items()}
 
             else:

@@ -26,6 +26,21 @@ def test_MOM():
     assert_array_equal(result.index, [10, 20, 30])
 
 
+def test_MOM_leading_pd_na():
+    values = pd.Series([pd.NA, 90.0, 88.0, 89.0], index=[10, 20, 30, 40], dtype=object)
+    result = talib.MOM(values, timeperiod=1)
+    assert_array_equal(result.values, [np.nan, np.nan, -2, 1])
+    assert_array_equal(result.index, values.index)
+    assert values.iloc[0] is pd.NA
+
+
+def test_MOM_nullable_keyword():
+    values = pd.Series([pd.NA, 90, 88, 89], index=[10, 20, 30, 40], dtype="Int64")
+    result = talib.MOM(real=values, timeperiod=1)
+    assert_array_equal(result.values, [np.nan, np.nan, -2, 1])
+    assert_array_equal(result.index, values.index)
+
+
 def test_MAVP():
     a = pd.Series([1,5,3,4,7,3,8,1,4,6], index=range(10, 20), dtype=float)
     b = pd.Series([2,4,2,4,2,4,2,4,2,4], index=range(20, 30), dtype=float)
