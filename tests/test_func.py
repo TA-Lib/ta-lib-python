@@ -27,6 +27,16 @@ def test_every_grouped_function_is_bound():
     assert set(talib.get_functions()) == set(talib.__TA_FUNCTION_NAMES__)
 
 
+def test_get_function_groups_returns_independent_lists():
+    momentum = talib.get_function_groups()['Momentum Indicators']
+    name = momentum.pop()
+    try:
+        assert name in talib.get_function_groups()['Momentum Indicators']
+        assert name in talib.get_functions()
+    finally:
+        momentum.append(name)
+
+
 def test_input_wrong_type():
     a1 = np.arange(10, dtype=int)
     with pytest.raises(Exception):

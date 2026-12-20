@@ -446,6 +446,6 @@ def get_function_groups():
     Returns a dict with keys of function-group names and values of lists
     of function names ie {'group_names': ['function_names']}
     """
-    return __function_groups__.copy()
+    return {group: names.copy() for group, names in __function_groups__.items()}
 
 __all__ = ['get_functions', 'get_function_groups', 'InsufficientHistory', 'stream'] + __TA_FUNCTION_NAMES__
