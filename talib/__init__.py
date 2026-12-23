@@ -1,7 +1,7 @@
 
 import atexit
-from itertools import chain
-from functools import wraps
+from functools import cache, wraps
+from inspect import signature
 
 # If polars is available, wrap talib functions so that they support
 # polars.Series input
@@ -36,6 +36,8 @@ except ImportError as import_error:
     _pd_Series = None
 
 if _pl_Series is not None or _pd_Series is not None:
+
+    _signature = cache(signature)
 
     def _pandas_values(series):
         values = series.to_numpy()
@@ -72,9 +74,12 @@ if _pl_Series is not None or _pd_Series is not None:
                             v for k, v in kwds.items()}
 
             elif use_pd:
-                index = next(arg.index
-                             for arg in chain(args, kwds.values())
-                             if isinstance(arg, _pd_Series))
+                # Use the first Series in parameter order, even for reversed keywords.
+                index = next((arg.index for arg in args if isinstance(arg, _pd_Series)), None)
+                if index is None:
+                    bound = _signature(func).bind(*args, **kwds)
+                    index = next(arg.index for arg in bound.arguments.values()
+                                 if isinstance(arg, _pd_Series))
 
                 _args = [_pandas_values(arg) if isinstance(arg, _pd_Series) else
                          arg for arg in args]

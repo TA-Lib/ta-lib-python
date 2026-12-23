@@ -41,6 +41,14 @@ def test_MOM_nullable_keyword():
     assert_array_equal(result.index, values.index)
 
 
+def test_MAVP_keyword_order_preserves_price_index():
+    prices = pd.Series([1, 5, 3, 4, 7], index=range(10, 15), dtype=float)
+    periods = pd.Series([2, 4, 2, 4, 2], index=range(20, 25), dtype=float)
+    expected = talib.MAVP(prices, periods, minperiod=2, maxperiod=4)
+    result = talib.MAVP(periods=periods, real=prices, minperiod=2, maxperiod=4)
+    pd.testing.assert_series_equal(result, expected)
+
+
 def test_MAVP():
     a = pd.Series([1,5,3,4,7,3,8,1,4,6], index=range(10, 20), dtype=float)
     b = pd.Series([2,4,2,4,2,4,2,4,2,4], index=range(20, 30), dtype=float)
