@@ -285,9 +285,21 @@ real = STC(close, fastperiod=23, slowperiod=50, cycleperiod=10)
 ```
 
 ### STOCH - Stochastic
-NOTE: `slowk_matype` and `slowd_matype` take an `MA_Type` value. See [STOCH](https://ta-lib.org/functions/stoch) for the formula.
+`slowk_matype` selects the moving average applied to fast %K to produce slow %K.
+`slowd_matype` selects the moving average applied to slow %K to produce slow %D.
+Both default to `MA_Type.SMA` (the integer value `0`). Set them independently to
+change the type of smoothing at each step. See [STOCH](https://ta-lib.org/functions/stoch)
+for the formula.
+
 ```python
-slowk, slowd = STOCH(high, low, close, fastk_period=5, slowk_period=3, slowk_matype=0, slowd_period=3, slowd_matype=0)
+from talib import MA_Type, STOCH
+
+slowk, slowd = STOCH(
+    high, low, close,
+    fastk_period=5,
+    slowk_period=3, slowk_matype=MA_Type.SMA,
+    slowd_period=3, slowd_matype=MA_Type.SMA,
+)
 ```
 
 ### STOCHF - Stochastic Fast
