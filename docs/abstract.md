@@ -64,10 +64,23 @@ print Function('stoch').info
 }
 
 ```
+
 Or in human-readable format:
 ```python
 help(STOCH)
 str(STOCH)
+```
+
+The entries in `info['parameters']` are values, not type declarations.
+A fresh function exposes its defaults; setting a parameter updates the value
+reported by `info`. For example, Bollinger Bands accepts fractional standard
+deviation multipliers:
+
+```python
+bbands = abstract.Function('BBANDS')
+bbands.set_parameters(timeperiod=5, nbdevup=1.5)
+assert bbands.info['parameters']['nbdevup'] == 1.5
+upper, middle, lower = bbands.run(inputs)
 ```
 
 Other useful properties of ``Function``:
