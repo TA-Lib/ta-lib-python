@@ -31,6 +31,7 @@ _ARRAY_TYPES = [np.ndarray]
 # allow use of pandas.DataFrame for input arrays
 try:
     import pandas
+    from . import _pandas_values
     _INPUT_ARRAYS_TYPES.append(pandas.DataFrame)
     _ARRAY_TYPES.append(pandas.Series)
     _PANDAS_DATAFRAME = pandas.DataFrame
@@ -43,7 +44,6 @@ except ImportError as import_error:
     # `ModuleNotFoundError` was introduced in Python 3.6.
     except NameError:
         pass
-
     _PANDAS_DATAFRAME = None
     _PANDAS_SERIES = None
 
@@ -502,7 +502,7 @@ class Function(object):
             series = local.input_arrays[price_series]
             if _PANDAS_SERIES is not None and \
                     isinstance(series, _PANDAS_SERIES):
-                series = series.values.astype(float, copy=False)
+                series = _pandas_values(series)
             elif _POLARS_SERIES is not None and \
                     isinstance(series, _POLARS_SERIES):
                 series = series.to_numpy().astype(float, copy=False)

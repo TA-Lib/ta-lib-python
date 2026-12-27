@@ -71,6 +71,18 @@ def test_pandas_series(ford_2012):
     pandas.testing.assert_series_equal(output, expected)
 
 
+def test_pandas_object_series_with_na():
+    import pandas
+    index = pandas.date_range('2024-01-01', periods=4)
+    close = pandas.Series([pandas.NA, 12., 14., 19.], dtype=object, index=index)
+    expected = pandas.Series([np.nan, np.nan, 13., 16.5], index=index)
+
+    result = abstract.SMA(close.to_frame('close'), timeperiod=2)
+    pandas.testing.assert_series_equal(result, expected)
+    assert_array_equal(abstract.SMA({'close': close}, timeperiod=2), expected.to_numpy())
+    assert close.iloc[0] is pandas.NA
+
+
 def test_SMA(ford_2012):
     expected = func.SMA(ford_2012['close'], 10)
     assert_array_equal(expected, abstract.Function('sma', ford_2012, 10).outputs)
