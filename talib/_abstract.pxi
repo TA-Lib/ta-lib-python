@@ -86,6 +86,10 @@ else:
     def bytes2str(b):
         return b
 
+def _copy_price_series(price_series):
+    # Multi-price inputs are lists, single inputs are column names.
+    return price_series.copy() if isinstance(price_series, list) else price_series
+
 class Function(object):
     """
     This is a pythonic wrapper around TALIB's abstract interface. It is
@@ -150,8 +154,8 @@ class Function(object):
                 input_name = info['name']
                 if info['price_series'] is None:
                     info['price_series'] = _INPUT_PRICE_SERIES_DEFAULTS[input_name]
-                local.input_names[input_name] = info
-            local.info['input_names'] = self.input_names
+                local.input_names[input_name] = info['price_series']
+            local.info['input_names'] = local.input_names
 
             # optional inputs (function parameters)
             for i in xrange(local.info.pop('num_opt_inputs')):
@@ -175,7 +179,9 @@ class Function(object):
         """
         Returns a copy of the function's info dict.
         """
-        return self.__local.info.copy()
+        info = self.__local.info.copy()
+        info['input_names'] = self.input_names
+        return info
 
     @property
     def function_flags(self):
@@ -198,8 +204,8 @@ class Function(object):
         """
         local = self.__local
         ret = OrderedDict()
-        for input_name in local.input_names:
-            ret[input_name] = local.input_names[input_name]['price_series']
+        for input_name, price_series in local.input_names.items():
+            ret[input_name] = _copy_price_series(price_series)
         return ret
 
     def set_input_names(self, input_names):
@@ -207,9 +213,12 @@ class Function(object):
         Sets the input price series names to use.
         """
         local = self.__local
+        updates = {}
         for input_name, price_series in input_names.items():
-            local.input_names[input_name]['price_series'] = price_series
-            local.info['input_names'][input_name] = price_series
+            if input_name not in local.input_names:
+                raise KeyError(input_name)
+            updates[input_name] = _copy_price_series(price_series)
+        local.input_names.update(updates)
         local.outputs_valid = False
 
     input_names = property(get_input_names, set_input_names)
@@ -314,8 +323,7 @@ class Function(object):
                     local.opt_inputs[key]['value'] = value
                     update_info = True
             elif key in local.input_names:
-                local.input_names[key]['price_series'] = kwargs[key]
-                local.info['input_names'][key] = kwargs[key]
+                local.input_names[key] = _copy_price_series(kwargs[key])
 
         if args:
             skip_first = 0
@@ -423,8 +431,7 @@ class Function(object):
         # do not cache ta-func parameters passed to __call__
         opt_input_values = [(param_name, local.opt_inputs[param_name]['value'])
                             for param_name in local.opt_inputs.keys()]
-        price_series_name_values = [(n, local.input_names[n]['price_series'])
-                                    for n in local.input_names]
+        price_series_name_values = local.input_names.copy()
 
         # allow calling with same signature as talib.func module functions
         args = list(args)
@@ -472,9 +479,7 @@ class Function(object):
             local.info['parameters'] = self.parameters
 
             # restore input names values to as they were before this call
-            for input_name, value in price_series_name_values:
-                local.input_names[input_name]['price_series'] = value
-                local.info['input_names'][input_name] = value
+            local.input_names.update(price_series_name_values)
 
         return self.outputs
 
@@ -482,8 +487,7 @@ class Function(object):
     def __input_price_series_names(self):
         local = self.__local
         input_price_series_names = []
-        for input_name in local.input_names:
-            price_series = local.input_names[input_name]['price_series']
+        for price_series in local.input_names.values():
             if isinstance(price_series, list): # TALIB-supplied input names
                 for name in price_series:
                     input_price_series_names.append(name)
