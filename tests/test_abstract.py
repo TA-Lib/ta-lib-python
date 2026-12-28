@@ -456,6 +456,15 @@ def test_rejected_set_parameters_changes_nothing():
                                'signalperiod': 9}
 
 
+def test_set_parameters_leaves_the_dict_passed_in_alone():
+    parameters = {'fastperiod': 5}
+    macd = abstract.Function('MACD')
+    macd.set_parameters(parameters, slowperiod=20)
+    assert macd.parameters == {'fastperiod': 5, 'slowperiod': 20,
+                               'signalperiod': 9}
+    assert parameters == {'fastperiod': 5}
+
+
 def test_call_without_arguments():
     with pytest.raises(TypeError, match='Not enough price arguments'):
         abstract.Function('SMA')()
