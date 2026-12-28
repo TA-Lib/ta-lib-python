@@ -289,8 +289,7 @@ class Function(object):
         Sets the function parameter values.
         """
         local = self.__local
-        parameters = parameters or {}
-        parameters.update(kwargs)
+        parameters = dict(parameters or {}, **kwargs)
         updates = [(param, self.__opt_input_value(param, value))
                    for param, value in parameters.items()]
         for param, value in updates:
