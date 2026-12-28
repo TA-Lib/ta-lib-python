@@ -263,6 +263,43 @@ def test_input_names():
     assert obv.input_names == expected
 
 
+def test_invalid_input_name_keeps_prices_and_outputs(ford_2012):
+    sma = abstract.Function('SMA')
+    expected = sma.run(ford_2012).copy()
+
+    with pytest.raises(KeyError, match='unknown'):
+        sma.set_input_names({'price': 'open', 'unknown': 'close'})
+
+    assert sma.input_names == sma.info['input_names'] == {'price': 'close'}
+    assert_array_equal(sma.outputs, expected)
+    assert_array_equal(sma.run(), expected)
+
+
+@pytest.mark.parametrize('source', ['setter', 'kwargs', 'input_names', 'info'])
+def test_price_lists_are_independent(source, ford_2012):
+    prices = ['high', 'low', 'close']
+    willr = abstract.Function('WILLR')
+    if source == 'setter':
+        willr.input_names = {'prices': prices}
+    elif source == 'kwargs':
+        willr.set_function_args(prices=prices)
+    elif source == 'input_names':
+        prices = willr.input_names['prices']
+    else:
+        prices = willr.info['input_names']['prices']
+
+    expected = willr.run(ford_2012).copy()
+    prices[-1] = 'open'
+    assert willr.input_names == willr.info['input_names'] == {
+        'prices': ['high', 'low', 'close']}
+    assert_array_equal(willr.outputs, expected)
+    assert_array_equal(willr.run(), expected)
+
+    willr.input_names = {'prices': prices}
+    assert_array_equal(willr.outputs, func.WILLR(
+        ford_2012['high'], ford_2012['low'], ford_2012['open']))
+
+
 def test_input_arrays(ford_2012):
     mama = abstract.Function('MAMA')
 
