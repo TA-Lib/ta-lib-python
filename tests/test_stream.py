@@ -350,6 +350,18 @@ def test_a_result_pickles(datasets):
     assert pickle.loads(pickle.dumps(handle.out_range)) == handle.out_range
 
 
+def test_stream_opens_on_pandas_history_with_leading_na():
+    import pandas as pd
+    close = pd.Series([pd.NA, 12., 14., 19.], dtype=object,
+                      index=pd.date_range('2026-01-05', periods=4))
+    expected = talib.SMA(close, timeperiod=2)
+    handle, filled = stream.SMA.open_and_fill(close, timeperiod=2)
+    pd.testing.assert_series_equal(filled, expected)
+    assert handle.value == stream.SMA(close, timeperiod=2).value == 16.5
+    assert handle.update(21.) == 20.
+    assert close.iloc[0] is pd.NA
+
+
 def test_stream_rejects_mixed_series(datasets):
     import pandas as pd
     pl = pytest.importorskip('polars')
