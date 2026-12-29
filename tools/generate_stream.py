@@ -182,11 +182,11 @@ cdef np.ndarray _stream_input(object values):
     """What the Function API accepts, through the same checks."""
     if isinstance(values, np.ndarray):
         return check_array(values)
-    for series in (_PANDAS_SERIES, _POLARS_SERIES):
-        if series is not None and isinstance(values, series):
-            return check_array(values.to_numpy().astype(float, copy=False))
-    raise TypeError("input must be a numpy array or a pandas or polars Series, "
-                    "not %s" % type(values).__name__)
+    if _PANDAS_SERIES is not None and isinstance(values, _PANDAS_SERIES):
+        return check_array(_pandas_values(values))
+    if _POLARS_SERIES is not None and isinstance(values, _POLARS_SERIES):
+        return check_array(values.to_numpy().astype(float, copy=False))
+    raise TypeError("input must be a numpy array or a pandas or polars Series, not %s" % type(values).__name__)
 
 
 cdef int _stream_history(np.npy_intp length, int begidx) except -1:
