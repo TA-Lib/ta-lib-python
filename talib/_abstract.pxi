@@ -387,16 +387,13 @@ class Function(object):
             if len(ret) == 1:
                 return _PANDAS_SERIES(ret[0], index=index)
             else:
-                return _PANDAS_DATAFRAME(numpy.column_stack(ret),
-                                         index=index,
-                                         columns=self.output_names)
+                return _PANDAS_DATAFRAME(dict(local.outputs), index=index)
         elif _POLARS_DATAFRAME is not None and \
                 isinstance(local.input_arrays, _POLARS_DATAFRAME):
             if len(ret) == 1:
                 return _POLARS_SERIES(ret[0])
             else:
-                return _POLARS_DATAFRAME(numpy.column_stack(ret),
-                                         schema=self.output_names)
+                return _POLARS_DATAFRAME(dict(local.outputs))
         else:
             return ret[0] if len(ret) == 1 else ret
 

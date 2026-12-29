@@ -503,3 +503,30 @@ def test_run_with_dataframe(frame_type, empty):
     if frame_type == 'pandas':
         assert result.index.equals(frame.index)
     assert_array_equal(indicator.run().to_numpy(), result.to_numpy())
+
+
+@pytest.mark.parametrize("frame_type", ["pandas", "polars"])
+@pytest.mark.parametrize("name", ["SQZMOM", "SUPERTREND", "ZIGZAG"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_multi_output_dataframe_preserves_dtypes(ford_2012, frame_type, name, empty):
+    module = pytest.importorskip(frame_type)
+    data = {k: v[:0] if empty else v for k, v in ford_2012.items()}
+    indicator = abstract.Function(name)
+    expected = indicator(data)
+
+    if frame_type == 'pandas':
+        index = module.date_range('2012-01-01', periods=len(data['close']))
+        frame = module.DataFrame(data, index=index)
+    else:
+        frame = module.DataFrame(data)
+
+    result = indicator(frame)
+    assert isinstance(result, module.DataFrame)
+    assert list(result.columns) == indicator.output_names
+    if frame_type == 'pandas':
+        assert result.index.equals(frame.index)
+
+    for col, ref in zip(indicator.output_names, expected):
+        got = result[col].to_numpy()
+        assert got.dtype == ref.dtype, (name, col, got.dtype, ref.dtype)
+        assert_array_equal(got, ref)
