@@ -162,6 +162,7 @@ You can compare that to a Pandas rolling mean, where their approach is to
 output NaN until enough "lookback" values are observed to generate new outputs:
 
 ```python
+>>> import pandas
 >>> c = pandas.Series([1.0, 2.0, 3.0, np.nan, 4.0, 5.0, 6.0])
 
 >>> c.rolling(3).mean()
@@ -243,8 +244,11 @@ reports for that bar. On Apple Silicon macOS, a function using a transcendental
 math function (SIN, EXP, LN, ...) may differ from it in the last bits.
 
 ```python
+import numpy as np
 import talib
-from talib import stream
+from talib import abstract, stream
+
+close = np.arange(1.0, 101.0)
 
 # the Function API: the whole series, from the whole array
 output = talib.SMA(close)
@@ -253,10 +257,10 @@ output = talib.SMA(close)
 s = stream.SMA(close)
 assert s.value == output[-1]
 
-for price in feed:
+for price in (101.0, 102.0, 103.0):
     latest = s.update(price)      # one closed bar in, its value out
 
-s.peek(forming)                   # what update would return, committing nothing
+s.peek(104.0)                     # what update would return, committing nothing
 fork = s.copy()                   # an independent handle at the same bar
 ```
 
@@ -266,7 +270,7 @@ integer array); a multi-output one with the same tuple the Function API returns:
 
 ```python
 m = stream.MACD(close)
-macd, macdsignal, macdhist = m.update(price)
+macd, macdsignal, macdhist = m.update(101.0)
 m.value[2]                                    # the histogram, last bar
 
 abstract.Function('MACD').output_names        # ['macd', 'macdsignal', 'macdhist']
@@ -277,12 +281,10 @@ more where a function's seeding does -- so rather than computing the number,
 treat a short history as "not yet":
 
 ```python
-from talib import abstract
-
 need = abstract.Function('RSI', timeperiod=14).lookback + 1   # 15, usually enough
 
 try:
-    s = stream.RSI(history, timeperiod=14)
+    s = stream.RSI(close, timeperiod=14)
 except talib.InsufficientHistory:
     ...                                                       # collect more bars
 ```
@@ -300,7 +302,7 @@ feed drift a bar apart.
 If you want the series over the history as well, one pass gives both:
 
 ```python
-s, rsi = stream.RSI.open_and_fill(history, timeperiod=14)     # rsi == talib.RSI(history)
+s, rsi = stream.RSI.open_and_fill(close, timeperiod=14)       # rsi == talib.RSI(close)
 ```
 
 A handle also reports the range it has an output for, in the input series'
