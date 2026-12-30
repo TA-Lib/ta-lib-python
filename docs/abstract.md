@@ -45,7 +45,12 @@ flexibility. You can even subclass ``abstract.Function`` and override
 Details about every function can be accessed via the info property:
 
 ```python
-print Function('stoch').info
+print(abstract.Function('stoch').info)
+```
+
+The output includes the following fields:
+
+```text
 {
   'name': 'STOCH',
   'display_name': 'Stochastic',
@@ -83,17 +88,17 @@ assert bbands.info['parameters']['nbdevup'] == 1.5
 upper, middle, lower = bbands.run(inputs)
 ```
 
-Other useful properties of ``Function``:
+Other useful properties of the ``bbands`` function above:
 
 ```python
-Function('x').function_flags
-Function('x').input_names
-Function('x').input_arrays
-Function('x').parameters
-Function('x').lookback
-Function('x').output_names
-Function('x').output_flags
-Function('x').outputs
+bbands.function_flags
+bbands.input_names
+bbands.input_arrays
+bbands.parameters
+bbands.lookback
+bbands.output_names
+bbands.output_flags
+bbands.outputs
 ```
 
 Aside from calling the function directly, Functions maintain state and will
