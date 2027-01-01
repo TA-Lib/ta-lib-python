@@ -476,3 +476,43 @@ def test_MA_DISABLED_and_DEFAULT():
     # MA's own default is SMA, so it cannot tell DEFAULT from SMA. APO's is EMA.
     assert_array_equal(func.APO(a, matype=talib.MA_Type.DEFAULT),
                        func.APO(a, matype=talib.MA_Type.EMA))
+
+
+def test_non_native_byteorder_and_unaligned_float64():
+    from talib import stream
+
+    values = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], dtype=np.float64)
+    non_native = '>f8' if sys.byteorder == 'little' else '<f8'
+    swapped = values.astype(non_native)
+    expected = func.SMA(values, timeperiod=2)
+
+    assert_array_equal(func.SMA(swapped, timeperiod=2), expected)
+    assert_array_equal(func.SMA(swapped[:0], timeperiod=2), expected[:0])
+    assert_array_equal(func.SMA(swapped[:1], timeperiod=2), expected[:1])
+    assert_array_equal(func.SMA(swapped[::-1], timeperiod=2),
+                       func.SMA(values[::-1], timeperiod=2))
+    assert_array_equal(func.SMA(swapped[::2], timeperiod=2),
+                       func.SMA(values[::2], timeperiod=2))
+    assert_array_equal(abstract.SMA({'close': swapped}, timeperiod=2), expected)
+    assert (stream.SMA(swapped, timeperiod=2).value
+            == stream.SMA(values, timeperiod=2).value)
+    handle, filled = stream.SMA.open_and_fill(swapped, timeperiod=2)
+    assert_array_equal(filled, expected)
+    assert handle.value == expected[-1]
+
+    raw = bytearray(values.nbytes + 1)
+    unaligned = np.frombuffer(raw, dtype=np.float64, count=len(values), offset=1)
+    unaligned[:] = values
+    assert unaligned.flags.c_contiguous and not unaligned.flags.aligned
+    assert_array_equal(func.SMA(unaligned, timeperiod=2), expected)
+    assert stream.SMA(unaligned, timeperiod=2).value == expected[-1]
+    assert_array_equal(func.ADD(swapped[::-1], unaligned),
+                       func.ADD(values[::-1], values))
+
+    ro_swapped = swapped.copy()
+    ro_swapped.flags.writeable = False
+    assert_array_equal(func.SMA(ro_swapped, timeperiod=2), expected)
+
+    unaligned.flags.writeable = False
+    assert_array_equal(func.SMA(unaligned, timeperiod=2), expected)
+    assert swapped.dtype == np.dtype(non_native)
