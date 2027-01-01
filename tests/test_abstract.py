@@ -503,3 +503,66 @@ def test_run_with_dataframe(frame_type, empty):
     if frame_type == 'pandas':
         assert result.index.equals(frame.index)
     assert_array_equal(indicator.run().to_numpy(), result.to_numpy())
+
+
+def test_rejected_set_function_args_changes_nothing(ford_2012):
+    macd = abstract.Function('MACD')
+    expected_macd = func.MACD(ford_2012['close'])
+    macd(ford_2012)
+    assert macd._Function__local.outputs_valid
+
+    with pytest.raises(TypeError):
+        macd.set_function_args(fastperiod=5, slowperiod='26')
+    assert macd.parameters == {'fastperiod': 12, 'slowperiod': 26,
+                               'signalperiod': 9}
+    assert macd.info['parameters'] == macd.parameters
+    assert macd._Function__local.outputs_valid
+    assert_array_equal(macd.outputs[0], expected_macd[0])
+
+    with pytest.raises(TypeError):
+        macd.set_function_args(5, '26')
+    assert macd.parameters == {'fastperiod': 12, 'slowperiod': 26,
+                               'signalperiod': 9}
+    assert macd.info['parameters'] == macd.parameters
+    assert macd._Function__local.outputs_valid
+
+    other_data = {'close': ford_2012['open']}
+    with pytest.raises(TypeError):
+        macd.set_function_args(ford_2012, 5, '26', price='open')
+    assert macd.input_arrays == ford_2012
+    assert macd.input_names == {'price': 'close'}
+    assert macd.info['input_names'] == {'price': 'close'}
+    assert macd.parameters == {'fastperiod': 12, 'slowperiod': 26,
+                               'signalperiod': 9}
+    assert macd.info['parameters'] == macd.parameters
+    assert macd._Function__local.outputs_valid
+    assert_array_equal(macd.outputs[0], expected_macd[0])
+
+    sma = abstract.Function('SMA', timeperiod=10)
+    expected_sma = func.SMA(ford_2012['close'], 10)
+    sma(ford_2012)
+    assert sma._Function__local.outputs_valid
+
+    with pytest.raises(TypeError):
+        sma.set_function_args(price='open', timeperiod='bad')
+    assert sma.input_names == {'price': 'close'}
+    assert sma.info['input_names'] == {'price': 'close'}
+    assert sma._Function__local.outputs_valid
+    assert_array_equal(sma.outputs, expected_sma)
+
+    with pytest.raises(Exception, match='missing required data key'):
+        sma.set_function_args({'high': ford_2012['high']}, price='open')
+    assert sma.input_arrays == ford_2012
+    assert sma.input_names == {'price': 'close'}
+    assert sma.info['input_names'] == {'price': 'close'}
+    assert sma._Function__local.outputs_valid
+    assert_array_equal(sma.outputs, expected_sma)
+
+    # Valid calls keep existing precedence and update metadata and outputs.
+    macd.set_function_args(other_data, 5, 26, signalperiod=4)
+    assert macd.input_arrays == other_data
+    assert macd.parameters == {'fastperiod': 5, 'slowperiod': 26,
+                               'signalperiod': 4}
+    assert macd.info['parameters'] == macd.parameters
+    assert_array_equal(macd.outputs[0],
+                       func.MACD(other_data['close'], 5, 26, 4)[0])

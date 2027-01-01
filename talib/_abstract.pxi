@@ -305,33 +305,57 @@ class Function(object):
         optional args:[input_arrays,] [parameter_args,] [input_price_series_kwargs,] [parameter_kwargs]
         """
         local = self.__local
-        update_info = False
+        input_name_updates = []
+        param_updates = []
 
         for key in kwargs:
             if key in local.opt_inputs:
                 value = self.__opt_input_value(key, kwargs[key])
                 if value is not None:
-                    local.opt_inputs[key]['value'] = value
-                    update_info = True
+                    param_updates.append((key, value))
             elif key in local.input_names:
-                local.input_names[key]['price_series'] = kwargs[key]
-                local.info['input_names'][key] = kwargs[key]
+                input_name_updates.append((key, kwargs[key]))
 
         if args:
-            skip_first = 0
-            if self.set_input_arrays(args[0]):
-                skip_first = 1
-            if len(args) > skip_first:
-                for i, param_name in enumerate(local.opt_inputs):
-                    i += skip_first
-                    if i < len(args):
-                        value = self.__opt_input_value(param_name, args[i])
-                        if value is not None:
-                            local.opt_inputs[param_name]['value'] = value
-                            update_info = True
+            prev_input_arrays = local.input_arrays
+            prev_outputs_valid = local.outputs_valid
+            prev_input_names = [
+                (key, local.input_names[key]['price_series'],
+                 local.info['input_names'][key])
+                for key, _ in input_name_updates
+            ]
+            for key, price_series in input_name_updates:
+                local.input_names[key]['price_series'] = price_series
+                local.info['input_names'][key] = price_series
+            try:
+                if self.set_input_arrays(args[0]):
+                    pos_start = 1
+                else:
+                    pos_start = 0
+                if len(args) > pos_start:
+                    for i, param_name in enumerate(local.opt_inputs):
+                        idx = i + pos_start
+                        if idx < len(args):
+                            value = self.__opt_input_value(
+                                param_name, args[idx])
+                            if value is not None:
+                                param_updates.append((param_name, value))
+            except BaseException:
+                local.input_arrays = prev_input_arrays
+                local.outputs_valid = prev_outputs_valid
+                for key, old_series, old_info_series in prev_input_names:
+                    local.input_names[key]['price_series'] = old_series
+                    local.info['input_names'][key] = old_info_series
+                raise
 
         if args or kwargs:
-            if update_info:
+            for key, value in param_updates:
+                local.opt_inputs[key]['value'] = value
+            if not args:
+                for key, price_series in input_name_updates:
+                    local.input_names[key]['price_series'] = price_series
+                    local.info['input_names'][key] = price_series
+            if param_updates:
                 local.info['parameters'] = self.parameters
             local.outputs_valid = False
 
