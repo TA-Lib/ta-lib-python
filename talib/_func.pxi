@@ -10,7 +10,11 @@ cdef extern from "numpy/arrayobject.h":
     int PyArray_TYPE(np.ndarray)
     np.ndarray PyArray_EMPTY(int, np.npy_intp*, int, int)
     int PyArray_FLAGS(np.ndarray)
-    np.ndarray PyArray_GETCONTIGUOUS(np.ndarray)
+    np.ndarray PyArray_CheckFromAny(object, void*, int, int, int, void*)
+    int PyArray_ISNOTSWAPPED(np.ndarray)
+    enum:
+        NPY_ARRAY_ALIGNED
+        NPY_ARRAY_NOTSWAPPED
 
 np.import_array() # Initialize the NumPy C API
 
@@ -18,12 +22,15 @@ cimport _ta_lib as lib
 from _ta_lib cimport TA_RetCode
 
 cdef np.ndarray check_array(np.ndarray real):
+    cdef int flags, required
     if PyArray_TYPE(real) != np.NPY_DOUBLE:
         raise Exception("input array type is not double")
     if real.ndim != 1:
         raise Exception("input array has wrong dimensions")
-    if not (PyArray_FLAGS(real) & np.NPY_ARRAY_C_CONTIGUOUS):
-        real = PyArray_GETCONTIGUOUS(real)
+    flags = PyArray_FLAGS(real)
+    required = np.NPY_ARRAY_C_CONTIGUOUS | NPY_ARRAY_ALIGNED
+    if (flags & required) != required or not PyArray_ISNOTSWAPPED(real):
+        real = PyArray_CheckFromAny(real, NULL, 1, 1, required | NPY_ARRAY_NOTSWAPPED, NULL)
     return real
 
 cdef np.npy_intp check_length2(np.ndarray a1, np.ndarray a2) except -1:
