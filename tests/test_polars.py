@@ -99,3 +99,15 @@ def test_stream_MOM():
     assert isinstance(filled, pl.Series)
     assert_array_equal(filled.to_numpy(), talib.MOM(values, timeperiod=1).to_numpy())
     assert handle.value == filled[-1]
+
+
+def test_wrapper_polars_keyword_and_mult_output():
+    a = pl.Series([1.0, 5.0, 3.0, 4.0, 7.0, 3.0], dtype=pl.Float64)
+    b = pl.Series([2.0, 4.0, 2.0, 4.0, 2.0, 4.0], dtype=pl.Float64)
+    expected = talib.MAVP(a, b, minperiod=2, maxperiod=4)
+    got_kw = talib.MAVP(periods=b, real=a, minperiod=2, maxperiod=4)
+    assert isinstance(got_kw, pl.Series)
+    assert_array_equal(got_kw.to_numpy(), expected.to_numpy())
+
+    upper, middle, lower = talib.BBANDS(a, timeperiod=3)
+    assert all(isinstance(x, pl.Series) for x in (upper, middle, lower))
