@@ -473,6 +473,89 @@ def test_call_without_arguments():
         abstract.Function('SMA')(10)
 
 
+def test_abstract_dataframe_dtypes_and_edge_cases():
+    pd = pytest.importorskip('pandas')
+    pl = pytest.importorskip('polars')
+
+    n = 30
+    rs = np.random.RandomState(7)
+    close = np.cumsum(rs.randn(n)) + 100.0
+    open_ = close + rs.randn(n) * 0.2
+    high = np.maximum(open_, close) + 0.5
+    low = np.minimum(open_, close) - 0.5
+    df = pd.DataFrame({'open': open_, 'high': high, 'low': low, 'close': close})
+
+    # Multi-input DataFrame and sliced (CoW) DataFrame
+    assert_array_equal(abstract.CDLDOJI(df), func.CDLDOJI(open_, high, low, close))
+    df_slice = df.iloc[3:20]
+    assert_array_equal(
+        abstract.ATR(df_slice, timeperiod=5).to_numpy(),
+        func.ATR(df_slice['high'].to_numpy(), df_slice['low'].to_numpy(),
+                 df_slice['close'].to_numpy(), timeperiod=5),
+    )
+
+    # float32, non-native byteorder, nullable Int64/Float64
+    df_f32 = pd.DataFrame({'close': close.astype(np.float32)})
+    assert_array_equal(
+        abstract.SMA(df_f32, timeperiod=5).to_numpy(),
+        func.SMA(close.astype(np.float32).astype(np.float64), timeperiod=5),
+    )
+    swapped = close.astype('>f8' if np.little_endian else '<f8')
+    assert_array_equal(
+        abstract.SMA(pd.DataFrame({'close': swapped}), timeperiod=5).to_numpy(),
+        func.SMA(close, timeperiod=5),
+    )
+    df_int = pd.DataFrame({
+        'close': pd.array([pd.NA] + list(range(1, n)), dtype='Int64'),
+    })
+    res_int = abstract.SMA(df_int, timeperiod=5)
+    assert isinstance(res_int, pd.Series)
+    assert_array_equal(
+        res_int.to_numpy(),
+        func.SMA(np.array([np.nan] + [float(x) for x in range(1, n)]),
+                 timeperiod=5),
+    )
+
+    # Polars DataFrame with float32 and float64
+    pl_df = pl.DataFrame({
+        'open': open_.astype(np.float32),
+        'high': high.astype(np.float32),
+        'low': low.astype(np.float32),
+        'close': close.astype(np.float32),
+    })
+    assert_array_equal(
+        abstract.ATR(pl_df, timeperiod=5).to_numpy(),
+        func.ATR(high.astype(np.float32).astype(np.float64),
+                 low.astype(np.float32).astype(np.float64),
+                 close.astype(np.float32).astype(np.float64), timeperiod=5),
+    )
+    pl_df_f64 = pl.DataFrame({
+        'open': open_, 'high': high, 'low': low, 'close': close,
+    })
+    assert_array_equal(
+        abstract.ATR(pl_df_f64, timeperiod=5).to_numpy(),
+        func.ATR(high, low, close, timeperiod=5),
+    )
+
+    # Dict with mixed Series and ndarrays
+    mixed = {
+        'high': df['high'],
+        'low': low,
+        'close': pl.Series(close),
+    }
+    assert_array_equal(abstract.ATR(mixed, timeperiod=5),
+                       func.ATR(high, low, close, timeperiod=5))
+
+    # Empty DataFrame call with no args raises TypeError
+    empty_df = pd.DataFrame({'close': np.array([], dtype=np.float64)})
+    empty_fn = abstract.Function('SMA', timeperiod=5)
+    with pytest.raises(TypeError, match='Not enough price arguments'):
+        empty_fn()
+    empty_fn.set_input_arrays(empty_df)
+    with pytest.raises(TypeError, match='Not enough price arguments'):
+        empty_fn()
+
+
 def test_threading():
     start = threading.Barrier(4)
 

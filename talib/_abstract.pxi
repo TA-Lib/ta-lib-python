@@ -18,6 +18,13 @@ cimport _ta_lib as lib
 
 np.import_array() # Initialize the NumPy C API
 
+_FLOAT64_DTYPE = numpy.dtype(numpy.float64)
+_NAN = float('nan')
+_INT_OPT_TYPES = frozenset((lib.TA_OptInput_IntegerList,
+                            lib.TA_OptInput_IntegerRange))
+_REAL_OPT_TYPES = frozenset((lib.TA_OptInput_RealList,
+                             lib.TA_OptInput_RealRange))
+
 # lookup for TALIB input parameters which don't define expected price series inputs
 _INPUT_PRICE_SERIES_DEFAULTS = {'price':   'close',
                                 'price0':  'high',
@@ -250,27 +257,35 @@ class Function(object):
                     return True
                 return False
         """
-        local = self.__local
-        if isinstance(input_arrays, _INPUT_ARRAYS_TYPES):
-            missing_keys = []
+        if not isinstance(input_arrays, _INPUT_ARRAYS_TYPES):
+            return False
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
+        missing_keys = []
+        if _PANDAS_DATAFRAME is not None and \
+                type(input_arrays) is _PANDAS_DATAFRAME:
+            cols = input_arrays.columns
             for key in self.__input_price_series_names():
-                if _POLARS_DATAFRAME is not None \
-                    and isinstance(input_arrays, _POLARS_DATAFRAME):
-                    missing = key not in input_arrays.columns
-                else:
-                    missing = key not in input_arrays
-                if missing:
+                if key not in cols:
                     missing_keys.append(key)
-            if len(missing_keys) == 0:
-                local.input_arrays = input_arrays
-                local.outputs_valid = False
-                return True
-            else:
-                raise Exception('input_arrays parameter missing required data '\
-                                'key%s: %s' % ('s' if len(missing_keys) > 1 \
-                                                    else '',
-                                                ', '.join(missing_keys)))
-        return False
+        elif _POLARS_DATAFRAME is not None and \
+                type(input_arrays) is _POLARS_DATAFRAME:
+            cols = input_arrays.columns
+            for key in self.__input_price_series_names():
+                if key not in cols:
+                    missing_keys.append(key)
+        else:
+            for key in self.__input_price_series_names():
+                if key not in input_arrays:
+                    missing_keys.append(key)
+        if not missing_keys:
+            local.input_arrays = input_arrays
+            local.outputs_valid = False
+            return True
+        raise Exception('input_arrays parameter missing required data '
+                        'key%s: %s' % ('s' if len(missing_keys) > 1 else '',
+                                       ', '.join(missing_keys)))
 
     input_arrays = property(get_input_arrays, set_input_arrays)
 
@@ -278,10 +293,13 @@ class Function(object):
         """
         Returns the function's optional parameters and their default values.
         """
-        local = self.__local
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
         ret = OrderedDict()
-        for opt_input in local.opt_inputs:
-            ret[opt_input] = self.__get_opt_input_value(opt_input)
+        for opt_input, opt_info in local.opt_inputs.items():
+            value = opt_info['value']
+            ret[opt_input] = opt_info['default_value'] if value is None else value
         return ret
 
     def set_parameters(self, parameters=None, **kwargs):
@@ -363,10 +381,10 @@ class Function(object):
         """
         Returns a list of the output names returned by this function.
         """
-        ret = self.__local.outputs.keys()
-        if not isinstance(ret, list):
-            ret = list(ret)
-        return ret
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
+        return list(local.outputs)
 
     @property
     def outputs(self):
@@ -375,12 +393,12 @@ class Function(object):
         parameters. Returned values are a ndarray if there is only one output
         or a list of ndarrays for more than one output.
         """
-        local = self.__local
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
         if not local.outputs_valid:
             self.__call_function()
-        ret = local.outputs.values()
-        if not isinstance(ret, list):
-            ret = list(ret)
+        ret = list(local.outputs.values())
         if _PANDAS_DATAFRAME is not None and \
                 isinstance(local.input_arrays, _PANDAS_DATAFRAME):
             index = local.input_arrays.index
@@ -429,38 +447,62 @@ class Function(object):
         # allow calling with same signature as talib.func module functions
         args = list(args)
         input_arrays = {}
-        input_price_series_names = self.__input_price_series_names()
-        if args and not isinstance(args[0], _INPUT_ARRAYS_TYPES):
-            for i, arg in enumerate(args):
-                if not isinstance(arg, _ARRAY_TYPES):
-                    break
-
-                try:
-                    input_arrays[input_price_series_names[i]] = arg
-                except IndexError:
-                    msg = 'Too many price arguments: expected %d (%s)' % (
+        if args and isinstance(args[0], _INPUT_ARRAYS_TYPES) and (
+                not kwargs or all(k not in local.input_names for k in kwargs)):
+            if not self.set_input_arrays(args[0]):
+                input_price_series_names = self.__input_price_series_names()
+                existing = local.input_arrays
+                if _PANDAS_DATAFRAME is not None and \
+                        isinstance(existing, _PANDAS_DATAFRAME):
+                    no_existing = len(existing) == 0
+                elif _POLARS_DATAFRAME is not None and \
+                        isinstance(existing, _POLARS_DATAFRAME):
+                    no_existing = existing.is_empty()
+                else:
+                    no_existing = not bool(existing)
+                if no_existing:
+                    msg = 'Not enough price arguments: expected %d (%s)' % (
                         len(input_price_series_names),
                         ', '.join(input_price_series_names))
                     raise TypeError(msg)
-
-        if _PANDAS_DATAFRAME is not None \
-                and isinstance(local.input_arrays, _PANDAS_DATAFRAME):
-            no_existing_input_arrays = local.input_arrays.empty
-        elif _POLARS_DATAFRAME is not None \
-                and isinstance(local.input_arrays, _POLARS_DATAFRAME):
-            no_existing_input_arrays = local.input_arrays.is_empty()
+            elif len(args) > 1:
+                args = list(args[1:])
+            else:
+                args = []
         else:
-            no_existing_input_arrays = not bool(local.input_arrays)
+            input_price_series_names = self.__input_price_series_names()
+            if args:
+                for i, arg in enumerate(args):
+                    if not isinstance(arg, _ARRAY_TYPES):
+                        break
 
-        if len(input_arrays) == len(input_price_series_names):
-            self.set_input_arrays(input_arrays)
-            args = args[len(input_arrays):]
-        elif len(input_arrays) or (no_existing_input_arrays and (
-                not len(args) or not isinstance(args[0], _INPUT_ARRAYS_TYPES))):
-            msg = 'Not enough price arguments: expected %d (%s)' % (
-                len(input_price_series_names),
-                ', '.join(input_price_series_names))
-            raise TypeError(msg)
+                    try:
+                        input_arrays[input_price_series_names[i]] = arg
+                    except IndexError:
+                        msg = 'Too many price arguments: expected %d (%s)' % (
+                            len(input_price_series_names),
+                            ', '.join(input_price_series_names))
+                        raise TypeError(msg)
+
+            existing = local.input_arrays
+            if _PANDAS_DATAFRAME is not None and \
+                    isinstance(existing, _PANDAS_DATAFRAME):
+                no_existing_input_arrays = len(existing) == 0
+            elif _POLARS_DATAFRAME is not None and \
+                    isinstance(existing, _POLARS_DATAFRAME):
+                no_existing_input_arrays = existing.is_empty()
+            else:
+                no_existing_input_arrays = not bool(existing)
+
+            if len(input_arrays) == len(input_price_series_names):
+                self.set_input_arrays(input_arrays)
+                args = args[len(input_arrays):]
+            elif len(input_arrays) or (no_existing_input_arrays and (
+                    not args or not isinstance(args[0], _INPUT_ARRAYS_TYPES))):
+                msg = 'Not enough price arguments: expected %d (%s)' % (
+                    len(input_price_series_names),
+                    ', '.join(input_price_series_names))
+                raise TypeError(msg)
 
         try:
             self.set_function_args(*args, **kwargs)
@@ -492,34 +534,96 @@ class Function(object):
         return input_price_series_names
 
     def __call_function(self):
-        local = self.__local
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
         input_price_series_names = self.__input_price_series_names()
+        input_arrays = local.input_arrays
 
         # populate the ordered args we'll call the function with
         args = []
-        for price_series in input_price_series_names:
-            series = local.input_arrays[price_series]
-            if _PANDAS_SERIES is not None and \
-                    isinstance(series, _PANDAS_SERIES):
-                series = _pandas_values(series)
-            elif _POLARS_SERIES is not None and \
-                    isinstance(series, _POLARS_SERIES):
-                series = series.to_numpy().astype(float, copy=False)
-            args.append(series)
-        for opt_input in local.opt_inputs:
-            value = self.__get_opt_input_value(opt_input)
-            args.append(value)
+        ia_type = type(input_arrays)
+        if _PANDAS_DATAFRAME is not None and ia_type is _PANDAS_DATAFRAME:
+            cols = input_arrays.columns
+            mgr = getattr(input_arrays, '_mgr', None)
+            if mgr is not None:
+                for price_series in input_price_series_names:
+                    loc = cols.get_loc(price_series)
+                    if type(loc) is int:
+                        col_vals = mgr.iget_values(loc)
+                        if type(col_vals) is np.ndarray:
+                            dtype = col_vals.dtype
+                            if dtype is _FLOAT64_DTYPE:
+                                args.append(col_vals)
+                            elif dtype.kind != 'O':
+                                args.append(col_vals.astype(
+                                    _FLOAT64_DTYPE, copy=False))
+                            else:
+                                args.append(_pandas_values(
+                                    input_arrays[price_series]))
+                        else:
+                            args.append(col_vals.to_numpy(
+                                dtype=_FLOAT64_DTYPE, na_value=_NAN,
+                                copy=False))
+                    else:
+                        args.append(_pandas_values(
+                            input_arrays[price_series]))
+            else:
+                for price_series in input_price_series_names:
+                    args.append(_pandas_values(input_arrays[price_series]))
+        elif ia_type is dict:
+            for price_series in input_price_series_names:
+                series = input_arrays[price_series]
+                st = type(series)
+                if st is np.ndarray:
+                    pass
+                elif _PANDAS_SERIES is not None and st is _PANDAS_SERIES:
+                    series = _pandas_values(series)
+                elif _POLARS_SERIES is not None and st is _POLARS_SERIES:
+                    arr = series.to_numpy()
+                    series = arr if arr.dtype is _FLOAT64_DTYPE else \
+                        arr.astype(_FLOAT64_DTYPE, copy=False)
+                elif _PANDAS_SERIES is not None and \
+                        isinstance(series, _PANDAS_SERIES):
+                    series = _pandas_values(series)
+                elif _POLARS_SERIES is not None and \
+                        isinstance(series, _POLARS_SERIES):
+                    series = series.to_numpy().astype(float, copy=False)
+                args.append(series)
+        elif _POLARS_DATAFRAME is not None and ia_type is _POLARS_DATAFRAME:
+            for price_series in input_price_series_names:
+                arr = input_arrays.get_column(price_series).to_numpy()
+                args.append(arr if arr.dtype is _FLOAT64_DTYPE else
+                            arr.astype(_FLOAT64_DTYPE, copy=False))
+        else:
+            for price_series in input_price_series_names:
+                series = input_arrays[price_series]
+                if _PANDAS_SERIES is not None and \
+                        isinstance(series, _PANDAS_SERIES):
+                    series = _pandas_values(series)
+                elif _POLARS_SERIES is not None and \
+                        isinstance(series, _POLARS_SERIES):
+                    series = series.to_numpy().astype(float, copy=False)
+                args.append(series)
+
+        opt_inputs = local.opt_inputs
+        if opt_inputs:
+            for opt_info in opt_inputs.values():
+                value = opt_info['value']
+                if value is None:
+                    value = opt_info['default_value']
+                args.append(value)
 
         # Use the func module to actually call the function.
         results = self.func_object(*args)
-        if isinstance(results, np.ndarray):
-            keys = local.outputs.keys()
-            if not isinstance(keys, list):
-                keys = list(keys)
-            local.outputs[keys[0]] = results
+        outputs = local.outputs
+        if type(results) is np.ndarray:
+            for output in outputs:
+                outputs[output] = results
+                break
         else:
-            for i, output in enumerate(local.outputs):
-                local.outputs[output] = results[i]
+            for i, output in enumerate(outputs):
+                outputs[output] = results[i]
         local.outputs_valid = True
 
     def __opt_input_value(self, input_name, value):
@@ -528,10 +632,13 @@ class Function(object):
         type, converted if it is another number of that kind; otherwise raises
         TypeError.
         """
-        type_ = self.__local.opt_inputs[input_name]['type']
-        if type_ in {lib.TA_OptInput_IntegerList, lib.TA_OptInput_IntegerRange}:
+        local = self.__localdata
+        if not hasattr(local, 'info'):
+            local = self.__local
+        type_ = local.opt_inputs[input_name]['type']
+        if type_ in _INT_OPT_TYPES:
             type_, kind, convert = int, numbers.Integral, operator.index
-        elif type_ in {lib.TA_OptInput_RealList, lib.TA_OptInput_RealRange}:
+        elif type_ in _REAL_OPT_TYPES:
             type_, kind, convert = float, numbers.Real, float
 
         if value is None or isinstance(value, type_):
