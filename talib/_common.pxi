@@ -1,61 +1,164 @@
 import warnings
-cimport cython
+from libc.stdint cimport uintptr_t
 
 cimport _ta_lib as lib
 from _ta_lib cimport TA_RetCode, TA_FuncUnstId
 
 __ta_version__ = lib.TA_GetVersionString()
 
-# The gate protects bookkeeping only: independent readers compute concurrently.
-# A settings change fails rather than waiting for a live stream or a reader
-# (which could itself be invoking the setter from an allocation callback).
-cdef cython.pymutex _ta_gate
-cdef unsigned long _ta_readers = 0
-cdef unsigned long _ta_live_streams = 0
-cdef bint _ta_writing = False
-cdef bint _ta_initialized = False
+# Pack lifecycle and reader/stream exclusion state into a single lock-free word:
+#   bit 0:     TA-Lib C library initialized
+#   bit 1:     exclusive settings/lifecycle write in progress
+#   bits 2..:  active reader calls + live stream handles
+# Independent readers execute concurrently without acquiring a mutex; a settings
+# change fails immediately rather than waiting for a reader (which could itself
+# be invoking the setter from an allocation callback) or a live stream.
+cdef extern from *:
+    """
+    #include <stdint.h>
+    #define _TA_STATE_INIT  ((uintptr_t)1)
+    #define _TA_STATE_WRITE ((uintptr_t)2)
+    #define _TA_STATE_COUNT ((uintptr_t)4)
+
+    #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__) && !defined(__cplusplus)
+    #include <stdatomic.h>
+    typedef _Atomic uintptr_t _ta_state_word;
+    static CYTHON_INLINE uintptr_t _ta_state_load_relaxed(_ta_state_word *p) {
+        return atomic_load_explicit(p, memory_order_relaxed);
+    }
+    static CYTHON_INLINE int _ta_state_cas_acq(_ta_state_word *p, uintptr_t *expected, uintptr_t desired) {
+        return atomic_compare_exchange_weak_explicit(p, expected, desired, memory_order_acquire, memory_order_relaxed);
+    }
+    static CYTHON_INLINE void _ta_state_add_acq(_ta_state_word *p, uintptr_t v) {
+        atomic_fetch_add_explicit(p, v, memory_order_acquire);
+    }
+    static CYTHON_INLINE void _ta_state_sub_rel(_ta_state_word *p, uintptr_t v) {
+        atomic_fetch_sub_explicit(p, v, memory_order_release);
+    }
+    static CYTHON_INLINE void _ta_state_or_rel(_ta_state_word *p, uintptr_t v) {
+        atomic_fetch_or_explicit(p, v, memory_order_release);
+    }
+    static CYTHON_INLINE void _ta_state_and_rel(_ta_state_word *p, uintptr_t v) {
+        atomic_fetch_and_explicit(p, v, memory_order_release);
+    }
+    #elif defined(__GNUC__) || defined(__clang__)
+    typedef uintptr_t _ta_state_word;
+    static CYTHON_INLINE uintptr_t _ta_state_load_relaxed(_ta_state_word *p) {
+        return __atomic_load_n(p, __ATOMIC_RELAXED);
+    }
+    static CYTHON_INLINE int _ta_state_cas_acq(_ta_state_word *p, uintptr_t *expected, uintptr_t desired) {
+        return __atomic_compare_exchange_n(p, expected, desired, 1, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+    }
+    static CYTHON_INLINE void _ta_state_add_acq(_ta_state_word *p, uintptr_t v) {
+        __atomic_fetch_add(p, v, __ATOMIC_ACQUIRE);
+    }
+    static CYTHON_INLINE void _ta_state_sub_rel(_ta_state_word *p, uintptr_t v) {
+        __atomic_fetch_sub(p, v, __ATOMIC_RELEASE);
+    }
+    static CYTHON_INLINE void _ta_state_or_rel(_ta_state_word *p, uintptr_t v) {
+        __atomic_fetch_or(p, v, __ATOMIC_RELEASE);
+    }
+    static CYTHON_INLINE void _ta_state_and_rel(_ta_state_word *p, uintptr_t v) {
+        __atomic_fetch_and(p, v, __ATOMIC_RELEASE);
+    }
+    #elif defined(_MSC_VER)
+    #include <intrin.h>
+    typedef uintptr_t _ta_state_word;
+    static CYTHON_INLINE uintptr_t _ta_state_load_relaxed(_ta_state_word *p) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        return (uintptr_t)__iso_volatile_load64((const volatile __int64 *)p);
+    #elif defined(_M_ARM)
+        return (uintptr_t)__iso_volatile_load32((const volatile __int32 *)p);
+    #else
+        return *(volatile uintptr_t *)p;
+    #endif
+    }
+    static CYTHON_INLINE int _ta_state_cas_acq(_ta_state_word *p, uintptr_t *expected, uintptr_t desired) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        __int64 prev = _InterlockedCompareExchange64((volatile __int64 *)p, (__int64)desired, (__int64)*expected);
+        if ((uintptr_t)prev == *expected) return 1;
+        *expected = (uintptr_t)prev;
+        return 0;
+    #else
+        long prev = _InterlockedCompareExchange((volatile long *)p, (long)desired, (long)*expected);
+        if ((uintptr_t)prev == *expected) return 1;
+        *expected = (uintptr_t)prev;
+        return 0;
+    #endif
+    }
+    static CYTHON_INLINE void _ta_state_add_acq(_ta_state_word *p, uintptr_t v) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        _InterlockedExchangeAdd64((volatile __int64 *)p, (__int64)v);
+    #else
+        _InterlockedExchangeAdd((volatile long *)p, (long)v);
+    #endif
+    }
+    static CYTHON_INLINE void _ta_state_sub_rel(_ta_state_word *p, uintptr_t v) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        _InterlockedExchangeAdd64((volatile __int64 *)p, -(__int64)v);
+    #else
+        _InterlockedExchangeAdd((volatile long *)p, -(long)v);
+    #endif
+    }
+    static CYTHON_INLINE void _ta_state_or_rel(_ta_state_word *p, uintptr_t v) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        _InterlockedOr64((volatile __int64 *)p, (__int64)v);
+    #else
+        _InterlockedOr((volatile long *)p, (long)v);
+    #endif
+    }
+    static CYTHON_INLINE void _ta_state_and_rel(_ta_state_word *p, uintptr_t v) {
+    #if defined(_M_X64) || defined(_M_ARM64)
+        _InterlockedAnd64((volatile __int64 *)p, (__int64)v);
+    #else
+        _InterlockedAnd((volatile long *)p, (long)v);
+    #endif
+    }
+    #endif
+    """
+    ctypedef uintptr_t _ta_state_word
+    enum:
+        _TA_STATE_INIT
+        _TA_STATE_WRITE
+        _TA_STATE_COUNT
+    uintptr_t _ta_state_load_relaxed(_ta_state_word *p) noexcept nogil
+    int _ta_state_cas_acq(_ta_state_word *p, uintptr_t *expected, uintptr_t desired) noexcept nogil
+    void _ta_state_add_acq(_ta_state_word *p, uintptr_t v) noexcept nogil
+    void _ta_state_sub_rel(_ta_state_word *p, uintptr_t v) noexcept nogil
+    void _ta_state_or_rel(_ta_state_word *p, uintptr_t v) noexcept nogil
+    void _ta_state_and_rel(_ta_state_word *p, uintptr_t v) noexcept nogil
+
+cdef _ta_state_word _ta_state = 0
 
 cdef bint _ta_begin_read() noexcept nogil:
-    global _ta_readers
-    with _ta_gate:
-        if _ta_writing or not _ta_initialized:
-            return False
-        _ta_readers += 1
-        return True
+    cdef uintptr_t s = _ta_state_load_relaxed(&_ta_state)
+    while (s & (_TA_STATE_INIT | _TA_STATE_WRITE)) == _TA_STATE_INIT:
+        if _ta_state_cas_acq(&_ta_state, &s, s + _TA_STATE_COUNT):
+            return True
+    return False
 
 cdef void _ta_end_read() noexcept nogil:
-    global _ta_readers
-    with _ta_gate:
-        _ta_readers -= 1
+    _ta_state_sub_rel(&_ta_state, _TA_STATE_COUNT)
 
 cdef bint _ta_begin_write() noexcept nogil:
-    global _ta_writing
-    with _ta_gate:
-        if _ta_writing or _ta_readers or _ta_live_streams:
+    cdef uintptr_t s = _ta_state_load_relaxed(&_ta_state)
+    while True:
+        if (s & _TA_STATE_WRITE) or (s >> 2):
             return False
-        _ta_writing = True
-        return True
+        if _ta_state_cas_acq(&_ta_state, &s, s | _TA_STATE_WRITE):
+            return True
 
 cdef void _ta_end_write() noexcept nogil:
-    global _ta_writing
-    with _ta_gate:
-        _ta_writing = False
+    _ta_state_and_rel(&_ta_state, ~<uintptr_t>_TA_STATE_WRITE)
 
 cdef void _ta_stream_registered() noexcept nogil:
-    global _ta_live_streams
-    with _ta_gate:
-        _ta_live_streams += 1
+    _ta_state_add_acq(&_ta_state, _TA_STATE_COUNT)
 
 cdef void _ta_stream_closed() noexcept nogil:
-    global _ta_live_streams
-    with _ta_gate:
-        _ta_live_streams -= 1
+    _ta_state_sub_rel(&_ta_state, _TA_STATE_COUNT)
 
 cdef void _ta_acquire_read() except *:
-    cdef bint acquired
-    with nogil:
-        acquired = _ta_begin_read()
-    if not acquired:
+    if not _ta_begin_read():
         raise RuntimeError("TA-Lib is not initialized or a settings change is in progress")
 
 cdef class _TA_ReadLease:
@@ -63,20 +166,15 @@ cdef class _TA_ReadLease:
         _ta_acquire_read()
 
     def __exit__(self, *args):
-        with nogil:
-            _ta_end_read()
+        _ta_end_read()
 
 cdef class _TA_WriteLease:
     def __enter__(self):
-        cdef bint acquired
-        with nogil:
-            acquired = _ta_begin_write()
-        if not acquired:
+        if not _ta_begin_write():
             raise RuntimeError("cannot change TA-Lib settings or lifecycle while calls or streams are active")
 
     def __exit__(self, *args):
-        with nogil:
-            _ta_end_write()
+        _ta_end_write()
 
 
 class InsufficientHistory(Exception):
@@ -133,21 +231,18 @@ cpdef _ta_check_success(str function_name, TA_RetCode ret_code):
         function_name, ret_code, description))
 
 def _ta_initialize():
-    global _ta_initialized
     cdef TA_RetCode ret_code
     with _TA_WriteLease():
-        if not _ta_initialized:
+        if not (_ta_state_load_relaxed(&_ta_state) & _TA_STATE_INIT):
             with nogil:
                 ret_code = lib.TA_Initialize()
             _ta_check_success('TA_Initialize', ret_code)
-            _ta_initialized = True
+            _ta_state_or_rel(&_ta_state, _TA_STATE_INIT)
 
 def _ta_shutdown(bint at_exit=False):
-    global _ta_initialized
     cdef TA_RetCode ret_code
     cdef bint acquired
-    with nogil:
-        acquired = _ta_begin_write()
+    acquired = _ta_begin_write()
     if not acquired:
         if at_exit:
             # Workers and module globals may still own handles at interpreter
@@ -155,14 +250,13 @@ def _ta_shutdown(bint at_exit=False):
             return
         raise RuntimeError("cannot shut down TA-Lib while calls or streams are active")
     try:
-        if _ta_initialized:
+        if _ta_state_load_relaxed(&_ta_state) & _TA_STATE_INIT:
             with nogil:
                 ret_code = lib.TA_Shutdown()
             _ta_check_success('TA_Shutdown', ret_code)
-            _ta_initialized = False
+            _ta_state_and_rel(&_ta_state, ~<uintptr_t>_TA_STATE_INIT)
     finally:
-        with nogil:
-            _ta_end_write()
+        _ta_end_write()
 
 class MA_Type(object):
     SMA, EMA, WMA, DEMA, TEMA, TRIMA, KAMA, MAMA, T3, HMA, DISABLED, DEFAULT, \

@@ -118,26 +118,33 @@ cdef np.npy_int check_begidx4(np.npy_intp length, double* a1, double* a2, double
     else:
         return length - 1
 
+from libc.string cimport memset
+
 cdef np.ndarray make_double_array(np.npy_intp length, int lookback):
     cdef:
         np.ndarray outreal
         double* outreal_data
+        np.npy_intp n_fill
     outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
-    outreal_data = <double*>outreal.data
-    with nogil:
-        for i from 0 <= i < min(lookback, length):
-            outreal_data[i] = NaN
+    if lookback > 0:
+        outreal_data = <double*>outreal.data
+        n_fill = lookback if lookback < length else length
+        with nogil:
+            for i from 0 <= i < n_fill:
+                outreal_data[i] = NaN
     return outreal
 
 cdef np.ndarray make_int_array(np.npy_intp length, int lookback):
     cdef:
         np.ndarray outinteger
         int* outinteger_data
+        np.npy_intp n_fill
     outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
-    outinteger_data = <int*>outinteger.data
-    with nogil:
-        for i from 0 <= i < min(lookback, length):
-            outinteger_data[i] = 0
+    if lookback > 0:
+        outinteger_data = <int*>outinteger.data
+        n_fill = lookback if lookback < length else length
+        with nogil:
+            memset(outinteger_data, 0, <size_t>n_fill * sizeof(int))
     return outinteger
 
 
@@ -158,7 +165,7 @@ def AC( np.ndarray high not None , np.ndarray low not None , int fastperiod=-2**
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -169,20 +176,35 @@ def AC( np.ndarray high not None , np.ndarray low not None , int fastperiod=-2**
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AC_Lookback( fastperiod , slowperiod , signalperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AC_Lookback(fastperiod, slowperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AC( 0 , endidx , <double *>(high.data) , <double *>(low.data) , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_AC_Lookback(fastperiod, slowperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -202,7 +224,7 @@ def ACCBANDS( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -216,22 +238,47 @@ def ACCBANDS( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ACCBANDS_Lookback( timeperiod )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ACCBANDS( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ACCBANDS_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_ACCBANDS( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ACCBANDS_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_ACCBANDS( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ACCBANDS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ACCBANDS", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -247,7 +294,7 @@ def ACOS( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -257,20 +304,35 @@ def ACOS( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ACOS_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ACOS( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ACOS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ACOS( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ACOS_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ACOS( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ACOS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ACOS", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -286,7 +348,7 @@ def AD( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -299,20 +361,35 @@ def AD( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AD_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AD( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AD( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_AD_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AD( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AD", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -329,7 +406,7 @@ def ADD( np.ndarray real0 not None , np.ndarray real1 not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -340,20 +417,35 @@ def ADD( np.ndarray real0 not None , np.ndarray real1 not None ):
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ADD_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ADD( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ADD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADD( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_ADD_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADD( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ADD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ADD", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -372,7 +464,7 @@ def ADOSC( np.ndarray high not None , np.ndarray low not None , np.ndarray close
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -385,20 +477,35 @@ def ADOSC( np.ndarray high not None , np.ndarray low not None , np.ndarray close
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ADOSC_Lookback( fastperiod , slowperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ADOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ADOSC_Lookback(fastperiod, slowperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADOSC( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_ADOSC_Lookback(fastperiod, slowperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ADOSC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ADOSC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -416,7 +523,7 @@ def ADR( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2*
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -427,20 +534,35 @@ def ADR( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2*
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ADR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ADR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ADR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_ADR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ADR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ADR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -458,7 +580,7 @@ def ADX( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -470,20 +592,35 @@ def ADX( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ADX_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ADX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ADX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADX( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ADX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ADX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ADX", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -501,7 +638,7 @@ def ADXR( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -513,20 +650,35 @@ def ADXR( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ADXR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ADXR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ADXR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADXR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ADXR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ADXR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ADXR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ADXR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -551,7 +703,7 @@ def ALLIGATOR( np.ndarray high not None , np.ndarray low not None , int jawperio
         lips
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -564,22 +716,47 @@ def ALLIGATOR( np.ndarray high not None , np.ndarray low not None , int jawperio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ALLIGATOR_Lookback( jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift )
-        outjaw = make_double_array(length, lookback)
-        outteeth = make_double_array(length, lookback)
-        outlips = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ALLIGATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outjaw.data)+lookback , <double *>(outteeth.data)+lookback , <double *>(outlips.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outjaw = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outteeth = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlips = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ALLIGATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outjaw.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outteeth.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlips.data)[i] = NaN
+                retCode = lib.TA_ALLIGATOR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outjaw.data)+(lookback if lookback > 0 else 0) , <double *>(outteeth.data)+(lookback if lookback > 0 else 0) , <double *>(outlips.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_ALLIGATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+            endidx = <int>length - begidx - 1
+            outjaw = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outteeth = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlips = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outjaw.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outteeth.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlips.data)[i] = NaN
+                retCode = lib.TA_ALLIGATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outjaw.data)+(lookback if lookback > 0 else 0) , <double *>(outteeth.data)+(lookback if lookback > 0 else 0) , <double *>(outlips.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ALLIGATOR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ALLIGATOR", retCode)
     return outjaw , outteeth , outlips 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -599,7 +776,7 @@ def ALMA( np.ndarray real not None , int timeperiod=-2**31 , double sigma=6.0 , 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -609,20 +786,35 @@ def ALMA( np.ndarray real not None , int timeperiod=-2**31 , double sigma=6.0 , 
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ALMA_Lookback( timeperiod , sigma , offset )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ALMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , sigma , offset , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ALMA_Lookback(timeperiod, sigma, offset)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ALMA( 0 , endidx , <double *>(real.data) , timeperiod , sigma , offset , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ALMA_Lookback(timeperiod, sigma, offset)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ALMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , sigma , offset , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ALMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ALMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -641,7 +833,7 @@ def AO( np.ndarray high not None , np.ndarray low not None , int fastperiod=-2**
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -652,20 +844,35 @@ def AO( np.ndarray high not None , np.ndarray low not None , int fastperiod=-2**
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AO_Lookback( fastperiod , slowperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AO_Lookback(fastperiod, slowperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AO( 0 , endidx , <double *>(high.data) , <double *>(low.data) , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_AO_Lookback(fastperiod, slowperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -685,7 +892,7 @@ def APO( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -695,20 +902,35 @@ def APO( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_APO_Lookback( fastperiod , slowperiod , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_APO( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_APO_Lookback(fastperiod, slowperiod, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_APO( 0 , endidx , <double *>(real.data) , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_APO_Lookback(fastperiod, slowperiod, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_APO( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_APO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_APO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -727,7 +949,7 @@ def AROON( np.ndarray high not None , np.ndarray low not None , int timeperiod=-
         aroonup
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -739,21 +961,41 @@ def AROON( np.ndarray high not None , np.ndarray low not None , int timeperiod=-
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AROON_Lookback( timeperiod )
-        outaroondown = make_double_array(length, lookback)
-        outaroonup = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AROON( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outaroondown.data)+lookback , <double *>(outaroonup.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outaroondown = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outaroonup = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AROON_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outaroondown.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outaroonup.data)[i] = NaN
+                retCode = lib.TA_AROON( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outaroondown.data)+(lookback if lookback > 0 else 0) , <double *>(outaroonup.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_AROON_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outaroondown = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outaroonup = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outaroondown.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outaroonup.data)[i] = NaN
+                retCode = lib.TA_AROON( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outaroondown.data)+(lookback if lookback > 0 else 0) , <double *>(outaroonup.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AROON", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AROON", retCode)
     return outaroondown , outaroonup 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -771,7 +1013,7 @@ def AROONOSC( np.ndarray high not None , np.ndarray low not None , int timeperio
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -782,20 +1024,35 @@ def AROONOSC( np.ndarray high not None , np.ndarray low not None , int timeperio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AROONOSC_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AROONOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AROONOSC_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AROONOSC( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_AROONOSC_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AROONOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AROONOSC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AROONOSC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -813,7 +1070,7 @@ def ASI( np.ndarray open not None , np.ndarray high not None , np.ndarray low no
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -826,20 +1083,35 @@ def ASI( np.ndarray open not None , np.ndarray high not None , np.ndarray low no
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ASI_Lookback( limitmove )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ASI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ASI_Lookback(limitmove)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ASI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ASI_Lookback(limitmove)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ASI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ASI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ASI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -855,7 +1127,7 @@ def ASIN( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -865,20 +1137,35 @@ def ASIN( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ASIN_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ASIN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ASIN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ASIN( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ASIN_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ASIN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ASIN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ASIN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -894,7 +1181,7 @@ def ATAN( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -904,20 +1191,35 @@ def ATAN( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ATAN_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ATAN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ATAN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ATAN( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ATAN_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ATAN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ATAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ATAN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -935,7 +1237,7 @@ def ATR( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -947,20 +1249,35 @@ def ATR( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ATR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ATR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ATR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ATR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ATR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ATR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ATR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ATR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -978,7 +1295,7 @@ def AVGDEV( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -988,20 +1305,35 @@ def AVGDEV( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AVGDEV_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AVGDEV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AVGDEV_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AVGDEV( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_AVGDEV_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AVGDEV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AVGDEV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AVGDEV", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1017,7 +1349,7 @@ def AVGPRICE( np.ndarray open not None , np.ndarray high not None , np.ndarray l
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1030,20 +1362,35 @@ def AVGPRICE( np.ndarray open not None , np.ndarray high not None , np.ndarray l
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_AVGPRICE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_AVGPRICE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_AVGPRICE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AVGPRICE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_AVGPRICE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_AVGPRICE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_AVGPRICE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_AVGPRICE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1066,7 +1413,7 @@ def BBANDS( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=-4
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1078,22 +1425,47 @@ def BBANDS( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=-4
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_BBANDS_Lookback( timeperiod , nbdevup , nbdevdn , matype )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_BBANDS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_BBANDS_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_BBANDS( 0 , endidx , <double *>(real.data) , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_BBANDS_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_BBANDS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_BBANDS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_BBANDS", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1114,7 +1486,7 @@ def BBW( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=-4e37
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1124,20 +1496,35 @@ def BBW( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=-4e37
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_BBW_Lookback( timeperiod , nbdevup , nbdevdn , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_BBW( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_BBW_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BBW( 0 , endidx , <double *>(real.data) , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_BBW_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BBW( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_BBW", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_BBW", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1156,7 +1543,7 @@ def BETA( np.ndarray real0 not None , np.ndarray real1 not None , int timeperiod
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1167,20 +1554,35 @@ def BETA( np.ndarray real0 not None , np.ndarray real1 not None , int timeperiod
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_BETA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_BETA( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_BETA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BETA( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_BETA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BETA( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_BETA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_BETA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1196,7 +1598,7 @@ def BOP( np.ndarray open not None , np.ndarray high not None , np.ndarray low no
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1209,20 +1611,35 @@ def BOP( np.ndarray open not None , np.ndarray high not None , np.ndarray low no
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_BOP_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_BOP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_BOP_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BOP( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_BOP_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_BOP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_BOP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_BOP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1240,7 +1657,7 @@ def CCI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1252,20 +1669,35 @@ def CCI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CCI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CCI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CCI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CCI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CCI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CCI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CCI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CCI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1281,7 +1713,7 @@ def CDL2CROWS( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1294,20 +1726,33 @@ def CDL2CROWS( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL2CROWS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL2CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL2CROWS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL2CROWS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL2CROWS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL2CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL2CROWS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL2CROWS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1323,7 +1768,7 @@ def CDL3BLACKCROWS( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1336,20 +1781,33 @@ def CDL3BLACKCROWS( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3BLACKCROWS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3BLACKCROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3BLACKCROWS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3BLACKCROWS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3BLACKCROWS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3BLACKCROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3BLACKCROWS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3BLACKCROWS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1365,7 +1823,7 @@ def CDL3INSIDE( np.ndarray open not None , np.ndarray high not None , np.ndarray
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1378,20 +1836,33 @@ def CDL3INSIDE( np.ndarray open not None , np.ndarray high not None , np.ndarray
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3INSIDE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3INSIDE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3INSIDE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3INSIDE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3INSIDE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3INSIDE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3INSIDE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3INSIDE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1407,7 +1878,7 @@ def CDL3LINESTRIKE( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1420,20 +1891,33 @@ def CDL3LINESTRIKE( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3LINESTRIKE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3LINESTRIKE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3LINESTRIKE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3LINESTRIKE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3LINESTRIKE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3LINESTRIKE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3LINESTRIKE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3LINESTRIKE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1449,7 +1933,7 @@ def CDL3OUTSIDE( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1462,20 +1946,33 @@ def CDL3OUTSIDE( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3OUTSIDE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3OUTSIDE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3OUTSIDE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3OUTSIDE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3OUTSIDE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3OUTSIDE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3OUTSIDE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3OUTSIDE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1491,7 +1988,7 @@ def CDL3STARSINSOUTH( np.ndarray open not None , np.ndarray high not None , np.n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1504,20 +2001,33 @@ def CDL3STARSINSOUTH( np.ndarray open not None , np.ndarray high not None , np.n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3STARSINSOUTH_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3STARSINSOUTH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3STARSINSOUTH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3STARSINSOUTH( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3STARSINSOUTH_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3STARSINSOUTH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3STARSINSOUTH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3STARSINSOUTH", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1533,7 +2043,7 @@ def CDL3WHITESOLDIERS( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1546,20 +2056,33 @@ def CDL3WHITESOLDIERS( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDL3WHITESOLDIERS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDL3WHITESOLDIERS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDL3WHITESOLDIERS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3WHITESOLDIERS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDL3WHITESOLDIERS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDL3WHITESOLDIERS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDL3WHITESOLDIERS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDL3WHITESOLDIERS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1577,7 +2100,7 @@ def CDLABANDONEDBABY( np.ndarray open not None , np.ndarray high not None , np.n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1590,20 +2113,33 @@ def CDLABANDONEDBABY( np.ndarray open not None , np.ndarray high not None , np.n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLABANDONEDBABY_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLABANDONEDBABY( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLABANDONEDBABY_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLABANDONEDBABY( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLABANDONEDBABY_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLABANDONEDBABY( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLABANDONEDBABY", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLABANDONEDBABY", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1619,7 +2155,7 @@ def CDLADVANCEBLOCK( np.ndarray open not None , np.ndarray high not None , np.nd
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1632,20 +2168,33 @@ def CDLADVANCEBLOCK( np.ndarray open not None , np.ndarray high not None , np.nd
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLADVANCEBLOCK_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLADVANCEBLOCK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLADVANCEBLOCK_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLADVANCEBLOCK( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLADVANCEBLOCK_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLADVANCEBLOCK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLADVANCEBLOCK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLADVANCEBLOCK", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1661,7 +2210,7 @@ def CDLBELTHOLD( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1674,20 +2223,33 @@ def CDLBELTHOLD( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLBELTHOLD_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLBELTHOLD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLBELTHOLD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLBELTHOLD( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLBELTHOLD_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLBELTHOLD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLBELTHOLD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLBELTHOLD", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1703,7 +2265,7 @@ def CDLBREAKAWAY( np.ndarray open not None , np.ndarray high not None , np.ndarr
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1716,20 +2278,33 @@ def CDLBREAKAWAY( np.ndarray open not None , np.ndarray high not None , np.ndarr
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLBREAKAWAY_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLBREAKAWAY( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLBREAKAWAY_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLBREAKAWAY( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLBREAKAWAY_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLBREAKAWAY( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLBREAKAWAY", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLBREAKAWAY", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1745,7 +2320,7 @@ def CDLCLOSINGMARUBOZU( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1758,20 +2333,33 @@ def CDLCLOSINGMARUBOZU( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLCLOSINGMARUBOZU_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLCLOSINGMARUBOZU( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLCLOSINGMARUBOZU_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCLOSINGMARUBOZU( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLCLOSINGMARUBOZU_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCLOSINGMARUBOZU( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLCLOSINGMARUBOZU", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLCLOSINGMARUBOZU", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1787,7 +2375,7 @@ def CDLCONCEALBABYSWALL( np.ndarray open not None , np.ndarray high not None , n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1800,20 +2388,33 @@ def CDLCONCEALBABYSWALL( np.ndarray open not None , np.ndarray high not None , n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLCONCEALBABYSWALL_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLCONCEALBABYSWALL( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLCONCEALBABYSWALL_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCONCEALBABYSWALL( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLCONCEALBABYSWALL_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCONCEALBABYSWALL( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLCONCEALBABYSWALL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLCONCEALBABYSWALL", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1829,7 +2430,7 @@ def CDLCOUNTERATTACK( np.ndarray open not None , np.ndarray high not None , np.n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1842,20 +2443,33 @@ def CDLCOUNTERATTACK( np.ndarray open not None , np.ndarray high not None , np.n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLCOUNTERATTACK_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLCOUNTERATTACK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLCOUNTERATTACK_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCOUNTERATTACK( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLCOUNTERATTACK_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLCOUNTERATTACK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLCOUNTERATTACK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLCOUNTERATTACK", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1873,7 +2487,7 @@ def CDLDARKCLOUDCOVER( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1886,20 +2500,33 @@ def CDLDARKCLOUDCOVER( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLDARKCLOUDCOVER_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLDARKCLOUDCOVER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLDARKCLOUDCOVER_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDARKCLOUDCOVER( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLDARKCLOUDCOVER_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDARKCLOUDCOVER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLDARKCLOUDCOVER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLDARKCLOUDCOVER", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1915,7 +2542,7 @@ def CDLDOJI( np.ndarray open not None , np.ndarray high not None , np.ndarray lo
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1928,20 +2555,33 @@ def CDLDOJI( np.ndarray open not None , np.ndarray high not None , np.ndarray lo
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLDOJI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLDOJI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDOJI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLDOJI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLDOJI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLDOJI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1957,7 +2597,7 @@ def CDLDOJISTAR( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -1970,20 +2610,33 @@ def CDLDOJISTAR( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLDOJISTAR_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLDOJISTAR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDOJISTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLDOJISTAR_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLDOJISTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLDOJISTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -1999,7 +2652,7 @@ def CDLDRAGONFLYDOJI( np.ndarray open not None , np.ndarray high not None , np.n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2012,20 +2665,33 @@ def CDLDRAGONFLYDOJI( np.ndarray open not None , np.ndarray high not None , np.n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLDRAGONFLYDOJI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLDRAGONFLYDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLDRAGONFLYDOJI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDRAGONFLYDOJI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLDRAGONFLYDOJI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLDRAGONFLYDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLDRAGONFLYDOJI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLDRAGONFLYDOJI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2041,7 +2707,7 @@ def CDLENGULFING( np.ndarray open not None , np.ndarray high not None , np.ndarr
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2054,20 +2720,33 @@ def CDLENGULFING( np.ndarray open not None , np.ndarray high not None , np.ndarr
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLENGULFING_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLENGULFING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLENGULFING_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLENGULFING( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLENGULFING_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLENGULFING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLENGULFING", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLENGULFING", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2085,7 +2764,7 @@ def CDLEVENINGDOJISTAR( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2098,20 +2777,33 @@ def CDLEVENINGDOJISTAR( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLEVENINGDOJISTAR_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLEVENINGDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLEVENINGDOJISTAR_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLEVENINGDOJISTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLEVENINGDOJISTAR_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLEVENINGDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLEVENINGDOJISTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLEVENINGDOJISTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2129,7 +2821,7 @@ def CDLEVENINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2142,20 +2834,33 @@ def CDLEVENINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLEVENINGSTAR_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLEVENINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLEVENINGSTAR_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLEVENINGSTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLEVENINGSTAR_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLEVENINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLEVENINGSTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLEVENINGSTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2171,7 +2876,7 @@ def CDLGAPSIDESIDEWHITE( np.ndarray open not None , np.ndarray high not None , n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2184,20 +2889,33 @@ def CDLGAPSIDESIDEWHITE( np.ndarray open not None , np.ndarray high not None , n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLGAPSIDESIDEWHITE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLGAPSIDESIDEWHITE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLGAPSIDESIDEWHITE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLGAPSIDESIDEWHITE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLGAPSIDESIDEWHITE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLGAPSIDESIDEWHITE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLGAPSIDESIDEWHITE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLGAPSIDESIDEWHITE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2213,7 +2931,7 @@ def CDLGRAVESTONEDOJI( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2226,20 +2944,33 @@ def CDLGRAVESTONEDOJI( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLGRAVESTONEDOJI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLGRAVESTONEDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLGRAVESTONEDOJI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLGRAVESTONEDOJI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLGRAVESTONEDOJI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLGRAVESTONEDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLGRAVESTONEDOJI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLGRAVESTONEDOJI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2255,7 +2986,7 @@ def CDLHAMMER( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2268,20 +2999,33 @@ def CDLHAMMER( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHAMMER_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHAMMER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHAMMER_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHAMMER( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHAMMER_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHAMMER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHAMMER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHAMMER", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2297,7 +3041,7 @@ def CDLHANGINGMAN( np.ndarray open not None , np.ndarray high not None , np.ndar
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2310,20 +3054,33 @@ def CDLHANGINGMAN( np.ndarray open not None , np.ndarray high not None , np.ndar
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHANGINGMAN_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHANGINGMAN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHANGINGMAN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHANGINGMAN( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHANGINGMAN_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHANGINGMAN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHANGINGMAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHANGINGMAN", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2339,7 +3096,7 @@ def CDLHARAMI( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2352,20 +3109,33 @@ def CDLHARAMI( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHARAMI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHARAMI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHARAMI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHARAMI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHARAMI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHARAMI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHARAMI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHARAMI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2381,7 +3151,7 @@ def CDLHARAMICROSS( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2394,20 +3164,33 @@ def CDLHARAMICROSS( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHARAMICROSS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHARAMICROSS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHARAMICROSS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHARAMICROSS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHARAMICROSS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHARAMICROSS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHARAMICROSS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHARAMICROSS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2423,7 +3206,7 @@ def CDLHIGHWAVE( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2436,20 +3219,33 @@ def CDLHIGHWAVE( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHIGHWAVE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHIGHWAVE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHIGHWAVE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIGHWAVE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHIGHWAVE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIGHWAVE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHIGHWAVE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHIGHWAVE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2465,7 +3261,7 @@ def CDLHIKKAKE( np.ndarray open not None , np.ndarray high not None , np.ndarray
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2478,20 +3274,33 @@ def CDLHIKKAKE( np.ndarray open not None , np.ndarray high not None , np.ndarray
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHIKKAKE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHIKKAKE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHIKKAKE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIKKAKE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHIKKAKE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIKKAKE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHIKKAKE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHIKKAKE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2507,7 +3316,7 @@ def CDLHIKKAKEMOD( np.ndarray open not None , np.ndarray high not None , np.ndar
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2520,20 +3329,33 @@ def CDLHIKKAKEMOD( np.ndarray open not None , np.ndarray high not None , np.ndar
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHIKKAKEMOD_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHIKKAKEMOD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHIKKAKEMOD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIKKAKEMOD( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHIKKAKEMOD_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHIKKAKEMOD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHIKKAKEMOD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHIKKAKEMOD", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2549,7 +3371,7 @@ def CDLHOMINGPIGEON( np.ndarray open not None , np.ndarray high not None , np.nd
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2562,20 +3384,33 @@ def CDLHOMINGPIGEON( np.ndarray open not None , np.ndarray high not None , np.nd
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLHOMINGPIGEON_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLHOMINGPIGEON( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLHOMINGPIGEON_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHOMINGPIGEON( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLHOMINGPIGEON_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLHOMINGPIGEON( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLHOMINGPIGEON", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLHOMINGPIGEON", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2591,7 +3426,7 @@ def CDLIDENTICAL3CROWS( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2604,20 +3439,33 @@ def CDLIDENTICAL3CROWS( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLIDENTICAL3CROWS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLIDENTICAL3CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLIDENTICAL3CROWS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLIDENTICAL3CROWS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLIDENTICAL3CROWS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLIDENTICAL3CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLIDENTICAL3CROWS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLIDENTICAL3CROWS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2633,7 +3481,7 @@ def CDLINNECK( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2646,20 +3494,33 @@ def CDLINNECK( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLINNECK_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLINNECK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLINNECK_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLINNECK( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLINNECK_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLINNECK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLINNECK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLINNECK", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2675,7 +3536,7 @@ def CDLINVERTEDHAMMER( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2688,20 +3549,33 @@ def CDLINVERTEDHAMMER( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLINVERTEDHAMMER_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLINVERTEDHAMMER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLINVERTEDHAMMER_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLINVERTEDHAMMER( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLINVERTEDHAMMER_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLINVERTEDHAMMER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLINVERTEDHAMMER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLINVERTEDHAMMER", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2717,7 +3591,7 @@ def CDLKICKING( np.ndarray open not None , np.ndarray high not None , np.ndarray
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2730,20 +3604,33 @@ def CDLKICKING( np.ndarray open not None , np.ndarray high not None , np.ndarray
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLKICKING_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLKICKING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLKICKING_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLKICKING( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLKICKING_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLKICKING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLKICKING", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLKICKING", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2759,7 +3646,7 @@ def CDLKICKINGBYLENGTH( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2772,20 +3659,33 @@ def CDLKICKINGBYLENGTH( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLKICKINGBYLENGTH_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLKICKINGBYLENGTH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLKICKINGBYLENGTH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLKICKINGBYLENGTH( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLKICKINGBYLENGTH_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLKICKINGBYLENGTH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLKICKINGBYLENGTH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLKICKINGBYLENGTH", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2801,7 +3701,7 @@ def CDLLADDERBOTTOM( np.ndarray open not None , np.ndarray high not None , np.nd
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2814,20 +3714,33 @@ def CDLLADDERBOTTOM( np.ndarray open not None , np.ndarray high not None , np.nd
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLLADDERBOTTOM_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLLADDERBOTTOM( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLLADDERBOTTOM_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLADDERBOTTOM( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLLADDERBOTTOM_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLADDERBOTTOM( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLLADDERBOTTOM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLLADDERBOTTOM", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2843,7 +3756,7 @@ def CDLLONGLEGGEDDOJI( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2856,20 +3769,33 @@ def CDLLONGLEGGEDDOJI( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLLONGLEGGEDDOJI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLLONGLEGGEDDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLLONGLEGGEDDOJI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLONGLEGGEDDOJI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLLONGLEGGEDDOJI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLONGLEGGEDDOJI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLLONGLEGGEDDOJI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLLONGLEGGEDDOJI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2885,7 +3811,7 @@ def CDLLONGLINE( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2898,20 +3824,33 @@ def CDLLONGLINE( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLLONGLINE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLLONGLINE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLLONGLINE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLONGLINE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLLONGLINE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLLONGLINE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLLONGLINE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLLONGLINE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2927,7 +3866,7 @@ def CDLMARUBOZU( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2940,20 +3879,33 @@ def CDLMARUBOZU( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLMARUBOZU_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLMARUBOZU( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLMARUBOZU_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMARUBOZU( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLMARUBOZU_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMARUBOZU( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLMARUBOZU", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLMARUBOZU", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -2969,7 +3921,7 @@ def CDLMATCHINGLOW( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -2982,20 +3934,33 @@ def CDLMATCHINGLOW( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLMATCHINGLOW_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLMATCHINGLOW( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLMATCHINGLOW_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMATCHINGLOW( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLMATCHINGLOW_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMATCHINGLOW( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLMATCHINGLOW", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLMATCHINGLOW", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3013,7 +3978,7 @@ def CDLMATHOLD( np.ndarray open not None , np.ndarray high not None , np.ndarray
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3026,20 +3991,33 @@ def CDLMATHOLD( np.ndarray open not None , np.ndarray high not None , np.ndarray
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLMATHOLD_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLMATHOLD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLMATHOLD_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMATHOLD( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLMATHOLD_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMATHOLD( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLMATHOLD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLMATHOLD", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3057,7 +4035,7 @@ def CDLMORNINGDOJISTAR( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3070,20 +4048,33 @@ def CDLMORNINGDOJISTAR( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLMORNINGDOJISTAR_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLMORNINGDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLMORNINGDOJISTAR_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMORNINGDOJISTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLMORNINGDOJISTAR_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMORNINGDOJISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLMORNINGDOJISTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLMORNINGDOJISTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3101,7 +4092,7 @@ def CDLMORNINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3114,20 +4105,33 @@ def CDLMORNINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLMORNINGSTAR_Lookback( penetration )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLMORNINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLMORNINGSTAR_Lookback(penetration)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMORNINGSTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLMORNINGSTAR_Lookback(penetration)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLMORNINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , penetration , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLMORNINGSTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLMORNINGSTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3143,7 +4147,7 @@ def CDLONNECK( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3156,20 +4160,33 @@ def CDLONNECK( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLONNECK_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLONNECK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLONNECK_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLONNECK( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLONNECK_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLONNECK( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLONNECK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLONNECK", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3185,7 +4202,7 @@ def CDLPIERCING( np.ndarray open not None , np.ndarray high not None , np.ndarra
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3198,20 +4215,33 @@ def CDLPIERCING( np.ndarray open not None , np.ndarray high not None , np.ndarra
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLPIERCING_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLPIERCING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLPIERCING_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLPIERCING( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLPIERCING_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLPIERCING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLPIERCING", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLPIERCING", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3227,7 +4257,7 @@ def CDLRICKSHAWMAN( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3240,20 +4270,33 @@ def CDLRICKSHAWMAN( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLRICKSHAWMAN_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLRICKSHAWMAN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLRICKSHAWMAN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLRICKSHAWMAN( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLRICKSHAWMAN_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLRICKSHAWMAN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLRICKSHAWMAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLRICKSHAWMAN", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3269,7 +4312,7 @@ def CDLRISEFALL3METHODS( np.ndarray open not None , np.ndarray high not None , n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3282,20 +4325,33 @@ def CDLRISEFALL3METHODS( np.ndarray open not None , np.ndarray high not None , n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLRISEFALL3METHODS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLRISEFALL3METHODS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLRISEFALL3METHODS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLRISEFALL3METHODS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLRISEFALL3METHODS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLRISEFALL3METHODS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLRISEFALL3METHODS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLRISEFALL3METHODS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3311,7 +4367,7 @@ def CDLSEPARATINGLINES( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3324,20 +4380,33 @@ def CDLSEPARATINGLINES( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSEPARATINGLINES_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSEPARATINGLINES( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSEPARATINGLINES_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSEPARATINGLINES( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSEPARATINGLINES_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSEPARATINGLINES( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSEPARATINGLINES", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSEPARATINGLINES", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3353,7 +4422,7 @@ def CDLSHOOTINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nd
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3366,20 +4435,33 @@ def CDLSHOOTINGSTAR( np.ndarray open not None , np.ndarray high not None , np.nd
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSHOOTINGSTAR_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSHOOTINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSHOOTINGSTAR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSHOOTINGSTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSHOOTINGSTAR_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSHOOTINGSTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSHOOTINGSTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSHOOTINGSTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3395,7 +4477,7 @@ def CDLSHORTLINE( np.ndarray open not None , np.ndarray high not None , np.ndarr
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3408,20 +4490,33 @@ def CDLSHORTLINE( np.ndarray open not None , np.ndarray high not None , np.ndarr
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSHORTLINE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSHORTLINE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSHORTLINE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSHORTLINE( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSHORTLINE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSHORTLINE( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSHORTLINE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSHORTLINE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3437,7 +4532,7 @@ def CDLSPINNINGTOP( np.ndarray open not None , np.ndarray high not None , np.nda
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3450,20 +4545,33 @@ def CDLSPINNINGTOP( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSPINNINGTOP_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSPINNINGTOP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSPINNINGTOP_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSPINNINGTOP( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSPINNINGTOP_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSPINNINGTOP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSPINNINGTOP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSPINNINGTOP", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3479,7 +4587,7 @@ def CDLSTALLEDPATTERN( np.ndarray open not None , np.ndarray high not None , np.
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3492,20 +4600,33 @@ def CDLSTALLEDPATTERN( np.ndarray open not None , np.ndarray high not None , np.
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSTALLEDPATTERN_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSTALLEDPATTERN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSTALLEDPATTERN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSTALLEDPATTERN( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSTALLEDPATTERN_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSTALLEDPATTERN( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSTALLEDPATTERN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSTALLEDPATTERN", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3521,7 +4642,7 @@ def CDLSTICKSANDWICH( np.ndarray open not None , np.ndarray high not None , np.n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3534,20 +4655,33 @@ def CDLSTICKSANDWICH( np.ndarray open not None , np.ndarray high not None , np.n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLSTICKSANDWICH_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLSTICKSANDWICH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLSTICKSANDWICH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSTICKSANDWICH( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLSTICKSANDWICH_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLSTICKSANDWICH( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLSTICKSANDWICH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLSTICKSANDWICH", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3563,7 +4697,7 @@ def CDLTAKURI( np.ndarray open not None , np.ndarray high not None , np.ndarray 
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3576,20 +4710,33 @@ def CDLTAKURI( np.ndarray open not None , np.ndarray high not None , np.ndarray 
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLTAKURI_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLTAKURI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLTAKURI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTAKURI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLTAKURI_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTAKURI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLTAKURI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLTAKURI", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3605,7 +4752,7 @@ def CDLTASUKIGAP( np.ndarray open not None , np.ndarray high not None , np.ndarr
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3618,20 +4765,33 @@ def CDLTASUKIGAP( np.ndarray open not None , np.ndarray high not None , np.ndarr
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLTASUKIGAP_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLTASUKIGAP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLTASUKIGAP_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTASUKIGAP( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLTASUKIGAP_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTASUKIGAP( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLTASUKIGAP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLTASUKIGAP", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3647,7 +4807,7 @@ def CDLTHRUSTING( np.ndarray open not None , np.ndarray high not None , np.ndarr
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3660,20 +4820,33 @@ def CDLTHRUSTING( np.ndarray open not None , np.ndarray high not None , np.ndarr
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLTHRUSTING_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLTHRUSTING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLTHRUSTING_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTHRUSTING( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLTHRUSTING_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTHRUSTING( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLTHRUSTING", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLTHRUSTING", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3689,7 +4862,7 @@ def CDLTRISTAR( np.ndarray open not None , np.ndarray high not None , np.ndarray
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3702,20 +4875,33 @@ def CDLTRISTAR( np.ndarray open not None , np.ndarray high not None , np.ndarray
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLTRISTAR_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLTRISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLTRISTAR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTRISTAR( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLTRISTAR_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLTRISTAR( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLTRISTAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLTRISTAR", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3731,7 +4917,7 @@ def CDLUNIQUE3RIVER( np.ndarray open not None , np.ndarray high not None , np.nd
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3744,20 +4930,33 @@ def CDLUNIQUE3RIVER( np.ndarray open not None , np.ndarray high not None , np.nd
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLUNIQUE3RIVER_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLUNIQUE3RIVER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLUNIQUE3RIVER_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLUNIQUE3RIVER( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLUNIQUE3RIVER_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLUNIQUE3RIVER( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLUNIQUE3RIVER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLUNIQUE3RIVER", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3773,7 +4972,7 @@ def CDLUPSIDEGAP2CROWS( np.ndarray open not None , np.ndarray high not None , np
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3786,20 +4985,33 @@ def CDLUPSIDEGAP2CROWS( np.ndarray open not None , np.ndarray high not None , np
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLUPSIDEGAP2CROWS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLUPSIDEGAP2CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLUPSIDEGAP2CROWS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLUPSIDEGAP2CROWS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLUPSIDEGAP2CROWS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLUPSIDEGAP2CROWS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLUPSIDEGAP2CROWS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLUPSIDEGAP2CROWS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3815,7 +5027,7 @@ def CDLXSIDEGAP3METHODS( np.ndarray open not None , np.ndarray high not None , n
         integer (values are -100, 0 or 100)
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3828,20 +5040,33 @@ def CDLXSIDEGAP3METHODS( np.ndarray open not None , np.ndarray high not None , n
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CDLXSIDEGAP3METHODS_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CDLXSIDEGAP3METHODS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CDLXSIDEGAP3METHODS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLXSIDEGAP3METHODS( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CDLXSIDEGAP3METHODS_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_CDLXSIDEGAP3METHODS( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CDLXSIDEGAP3METHODS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CDLXSIDEGAP3METHODS", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3861,7 +5086,7 @@ def CE( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
         short
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3874,21 +5099,41 @@ def CE( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CE_Lookback( timeperiod , multiplier )
-        outreallong = make_double_array(length, lookback)
-        outrealshort = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outreallong.data)+lookback , <double *>(outrealshort.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreallong = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealshort = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CE_Lookback(timeperiod, multiplier)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallong.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealshort.data)[i] = NaN
+                retCode = lib.TA_CE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outreallong.data)+(lookback if lookback > 0 else 0) , <double *>(outrealshort.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CE_Lookback(timeperiod, multiplier)
+            endidx = <int>length - begidx - 1
+            outreallong = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealshort = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallong.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealshort.data)[i] = NaN
+                retCode = lib.TA_CE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outreallong.data)+(lookback if lookback > 0 else 0) , <double *>(outrealshort.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CE", retCode)
     return outreallong , outrealshort 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3904,7 +5149,7 @@ def CEIL( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3914,20 +5159,35 @@ def CEIL( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CEIL_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CEIL( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CEIL_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CEIL( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CEIL_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CEIL( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CEIL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CEIL", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3945,7 +5205,7 @@ def CG( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3955,20 +5215,35 @@ def CG( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CG_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CG( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CG_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CG( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CG_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CG( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CG", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CG", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -3986,7 +5261,7 @@ def CHOP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -3998,20 +5273,35 @@ def CHOP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CHOP_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CHOP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CHOP_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CHOP( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CHOP_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CHOP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CHOP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CHOP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4029,7 +5319,7 @@ def CHOPTR( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4041,20 +5331,35 @@ def CHOPTR( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CHOPTR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CHOPTR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CHOPTR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CHOPTR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CHOPTR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CHOPTR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CHOPTR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CHOPTR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4075,7 +5380,7 @@ def CKSP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
         lowstop
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4088,21 +5393,41 @@ def CKSP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CKSP_Lookback( timeperiod , multiplier , stopperiod )
-        outhighstop = make_double_array(length, lookback)
-        outlowstop = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CKSP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , stopperiod , &outbegidx , &outnbelement , <double *>(outhighstop.data)+lookback , <double *>(outlowstop.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outhighstop = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlowstop = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CKSP_Lookback(timeperiod, multiplier, stopperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhighstop.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlowstop.data)[i] = NaN
+                retCode = lib.TA_CKSP( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , multiplier , stopperiod , &outbegidx , &outnbelement , <double *>(outhighstop.data)+(lookback if lookback > 0 else 0) , <double *>(outlowstop.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CKSP_Lookback(timeperiod, multiplier, stopperiod)
+            endidx = <int>length - begidx - 1
+            outhighstop = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlowstop = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhighstop.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlowstop.data)[i] = NaN
+                retCode = lib.TA_CKSP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , stopperiod , &outbegidx , &outnbelement , <double *>(outhighstop.data)+(lookback if lookback > 0 else 0) , <double *>(outlowstop.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CKSP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CKSP", retCode)
     return outhighstop , outlowstop 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4120,7 +5445,7 @@ def CMF( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4133,20 +5458,35 @@ def CMF( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CMF_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CMF( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CMF_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMF( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_CMF_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMF( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CMF", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CMF", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4164,7 +5504,7 @@ def CMO( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4174,20 +5514,35 @@ def CMO( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CMO_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CMO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CMO_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMO( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CMO_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CMO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CMO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4205,7 +5560,7 @@ def CMOU( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4215,20 +5570,35 @@ def CMOU( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CMOU_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CMOU( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CMOU_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMOU( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CMOU_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CMOU( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CMOU", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CMOU", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4248,7 +5618,7 @@ def COPPOCK( np.ndarray real not None , int wmaperiod=-2**31 , int roc1period=-2
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4258,20 +5628,35 @@ def COPPOCK( np.ndarray real not None , int wmaperiod=-2**31 , int roc1period=-2
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_COPPOCK_Lookback( wmaperiod , roc1period , roc2period )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_COPPOCK( 0 , endidx , <double *>(real.data)+begidx , wmaperiod , roc1period , roc2period , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_COPPOCK_Lookback(wmaperiod, roc1period, roc2period)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COPPOCK( 0 , endidx , <double *>(real.data) , wmaperiod , roc1period , roc2period , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_COPPOCK_Lookback(wmaperiod, roc1period, roc2period)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COPPOCK( 0 , endidx , <double *>(real.data)+begidx , wmaperiod , roc1period , roc2period , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_COPPOCK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_COPPOCK", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4290,7 +5675,7 @@ def CORREL( np.ndarray real0 not None , np.ndarray real1 not None , int timeperi
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4301,20 +5686,35 @@ def CORREL( np.ndarray real0 not None , np.ndarray real1 not None , int timeperi
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CORREL_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CORREL( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CORREL_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CORREL( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_CORREL_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CORREL( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CORREL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CORREL", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4330,7 +5730,7 @@ def COS( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4340,20 +5740,35 @@ def COS( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_COS_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_COS( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_COS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COS( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_COS_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COS( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_COS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_COS", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4369,7 +5784,7 @@ def COSH( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4379,20 +5794,35 @@ def COSH( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_COSH_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_COSH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_COSH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COSH( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_COSH_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_COSH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_COSH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_COSH", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4410,7 +5840,7 @@ def CPR( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4424,22 +5854,47 @@ def CPR( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CPR_Lookback( )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CPR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CPR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_CPR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_CPR_Lookback()
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_CPR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CPR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CPR", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4459,7 +5914,7 @@ def CRSI( np.ndarray real not None , int timeperiod=-2**31 , int streakperiod=-2
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4469,20 +5924,35 @@ def CRSI( np.ndarray real not None , int timeperiod=-2**31 , int streakperiod=-2
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CRSI_Lookback( timeperiod , streakperiod , rankperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CRSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , streakperiod , rankperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CRSI_Lookback(timeperiod, streakperiod, rankperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CRSI( 0 , endidx , <double *>(real.data) , timeperiod , streakperiod , rankperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CRSI_Lookback(timeperiod, streakperiod, rankperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CRSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , streakperiod , rankperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CRSI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CRSI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4500,7 +5970,7 @@ def CTI( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4510,20 +5980,35 @@ def CTI( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CTI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CTI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CTI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CTI( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CTI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CTI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CTI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CTI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4539,7 +6024,7 @@ def CUMSUM( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4549,20 +6034,35 @@ def CUMSUM( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CUMSUM_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CUMSUM( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CUMSUM_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CUMSUM( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_CUMSUM_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CUMSUM( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CUMSUM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CUMSUM", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4581,7 +6081,7 @@ def CVI( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2*
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4592,20 +6092,35 @@ def CVI( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2*
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_CVI_Lookback( timeperiod , rocperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_CVI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , rocperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_CVI_Lookback(timeperiod, rocperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CVI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , rocperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_CVI_Lookback(timeperiod, rocperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_CVI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , rocperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_CVI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_CVI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4623,7 +6138,7 @@ def DEMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4633,20 +6148,35 @@ def DEMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DEMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DEMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DEMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_DEMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DEMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DEMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4663,7 +6193,7 @@ def DIV( np.ndarray real0 not None , np.ndarray real1 not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4674,20 +6204,35 @@ def DIV( np.ndarray real0 not None , np.ndarray real1 not None ):
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DIV_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DIV( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DIV_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DIV( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_DIV_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DIV( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DIV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DIV", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4707,7 +6252,7 @@ def DONCHIAN( np.ndarray high not None , np.ndarray low not None , int timeperio
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4720,22 +6265,47 @@ def DONCHIAN( np.ndarray high not None , np.ndarray low not None , int timeperio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DONCHIAN_Lookback( timeperiod )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DONCHIAN( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DONCHIAN_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_DONCHIAN( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_DONCHIAN_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_DONCHIAN( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DONCHIAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DONCHIAN", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4756,7 +6326,7 @@ def DOSC( np.ndarray real not None , int timeperiod=-2**31 , int firstperiod=-2*
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4766,20 +6336,35 @@ def DOSC( np.ndarray real not None , int timeperiod=-2**31 , int firstperiod=-2*
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DOSC_Lookback( timeperiod , firstperiod , secondperiod , signalperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DOSC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , firstperiod , secondperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DOSC_Lookback(timeperiod, firstperiod, secondperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DOSC( 0 , endidx , <double *>(real.data) , timeperiod , firstperiod , secondperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_DOSC_Lookback(timeperiod, firstperiod, secondperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DOSC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , firstperiod , secondperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DOSC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DOSC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4797,7 +6382,7 @@ def DPO( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4807,20 +6392,35 @@ def DPO( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DPO_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DPO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DPO_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DPO( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_DPO_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DPO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DPO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DPO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4838,7 +6438,7 @@ def DX( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4850,20 +6450,35 @@ def DX( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_DX_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_DX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_DX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DX( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_DX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_DX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_DX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_DX", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4881,7 +6496,7 @@ def EFI( np.ndarray close not None , np.ndarray volume not None , int timeperiod
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4892,20 +6507,35 @@ def EFI( np.ndarray close not None , np.ndarray volume not None , int timeperiod
     length = check_length2(close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_EFI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_EFI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_EFI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EFI( 0 , endidx , <double *>(close.data) , <double *>(volume.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_EFI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EFI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_EFI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_EFI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4923,7 +6553,7 @@ def EMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4933,20 +6563,35 @@ def EMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_EMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_EMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_EMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_EMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_EMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_EMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -4965,7 +6610,7 @@ def EMV( np.ndarray high not None , np.ndarray low not None , np.ndarray volume 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -4977,20 +6622,35 @@ def EMV( np.ndarray high not None , np.ndarray low not None , np.ndarray volume 
     length = check_length3(high, low, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_EMV_Lookback( timeperiod , volumedivisor )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_EMV( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(volume.data)+begidx , timeperiod , volumedivisor , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_EMV_Lookback(timeperiod, volumedivisor)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EMV( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(volume.data) , timeperiod , volumedivisor , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_EMV_Lookback(timeperiod, volumedivisor)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EMV( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(volume.data)+begidx , timeperiod , volumedivisor , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_EMV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_EMV", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5008,7 +6668,7 @@ def ER( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5018,20 +6678,35 @@ def ER( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ER_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ER_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ER( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ER_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ER", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5050,7 +6725,7 @@ def ERI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         bearpower
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5063,21 +6738,41 @@ def ERI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ERI_Lookback( timeperiod )
-        outbullpower = make_double_array(length, lookback)
-        outbearpower = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ERI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outbullpower.data)+lookback , <double *>(outbearpower.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outbullpower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outbearpower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ERI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outbullpower.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outbearpower.data)[i] = NaN
+                retCode = lib.TA_ERI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outbullpower.data)+(lookback if lookback > 0 else 0) , <double *>(outbearpower.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ERI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outbullpower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outbearpower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outbullpower.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outbearpower.data)[i] = NaN
+                retCode = lib.TA_ERI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outbullpower.data)+(lookback if lookback > 0 else 0) , <double *>(outbearpower.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ERI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ERI", retCode)
     return outbullpower , outbearpower 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5093,7 +6788,7 @@ def EXP( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5103,20 +6798,35 @@ def EXP( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_EXP_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_EXP( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_EXP_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EXP( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_EXP_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_EXP( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_EXP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_EXP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5135,7 +6845,7 @@ def FISHER( np.ndarray high not None , np.ndarray low not None , int timeperiod=
         trigger
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5147,21 +6857,41 @@ def FISHER( np.ndarray high not None , np.ndarray low not None , int timeperiod=
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_FISHER_Lookback( timeperiod )
-        outfisher = make_double_array(length, lookback)
-        outtrigger = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_FISHER( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outfisher.data)+lookback , <double *>(outtrigger.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outfisher = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrigger = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_FISHER_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfisher.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outtrigger.data)[i] = NaN
+                retCode = lib.TA_FISHER( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outfisher.data)+(lookback if lookback > 0 else 0) , <double *>(outtrigger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_FISHER_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outfisher = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrigger = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfisher.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outtrigger.data)[i] = NaN
+                retCode = lib.TA_FISHER( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outfisher.data)+(lookback if lookback > 0 else 0) , <double *>(outtrigger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_FISHER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_FISHER", retCode)
     return outfisher , outtrigger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5177,7 +6907,7 @@ def FLOOR( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5187,20 +6917,35 @@ def FLOOR( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_FLOOR_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_FLOOR( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_FLOOR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FLOOR( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_FLOOR_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FLOOR( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_FLOOR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_FLOOR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5218,7 +6963,7 @@ def FOSC( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5228,20 +6973,35 @@ def FOSC( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_FOSC_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_FOSC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_FOSC_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FOSC( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_FOSC_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FOSC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_FOSC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_FOSC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5261,7 +7021,7 @@ def FRACTAL( np.ndarray high not None , np.ndarray low not None , int leftbars=-
         swinglow
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5273,21 +7033,37 @@ def FRACTAL( np.ndarray high not None , np.ndarray low not None , int leftbars=-
     length = check_length2(high, low)
     if length == 0:
         return make_int_array(0, 0), make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_FRACTAL_Lookback( leftbars , rightbars )
-        outswinghigh = make_int_array(length, lookback)
-        outswinglow = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_FRACTAL( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , leftbars , rightbars , &outbegidx , &outnbelement , <int *>(outswinghigh.data)+lookback , <int *>(outswinglow.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outswinghigh = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outswinglow = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_FRACTAL_Lookback(leftbars, rightbars)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outswinghigh.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outswinglow.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_FRACTAL( 0 , endidx , <double *>(high.data) , <double *>(low.data) , leftbars , rightbars , &outbegidx , &outnbelement , <int *>(outswinghigh.data)+(lookback if lookback > 0 else 0) , <int *>(outswinglow.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_FRACTAL_Lookback(leftbars, rightbars)
+            endidx = <int>length - begidx - 1
+            outswinghigh = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outswinglow = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outswinghigh.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outswinglow.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_FRACTAL( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , leftbars , rightbars , &outbegidx , &outnbelement , <int *>(outswinghigh.data)+(lookback if lookback > 0 else 0) , <int *>(outswinglow.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_FRACTAL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_FRACTAL", retCode)
     return outswinghigh , outswinglow 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5305,7 +7081,7 @@ def FRAMA( np.ndarray high not None , np.ndarray low not None , int timeperiod=-
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5316,20 +7092,35 @@ def FRAMA( np.ndarray high not None , np.ndarray low not None , int timeperiod=-
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_FRAMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_FRAMA( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_FRAMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FRAMA( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_FRAMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_FRAMA( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_FRAMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_FRAMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5353,7 +7144,7 @@ def GATOR( np.ndarray high not None , np.ndarray low not None , int jawperiod=-2
         lower
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5365,21 +7156,41 @@ def GATOR( np.ndarray high not None , np.ndarray low not None , int jawperiod=-2
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_GATOR_Lookback( jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift )
-        outupper = make_double_array(length, lookback)
-        outlower = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_GATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outupper.data)+lookback , <double *>(outlower.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outupper = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_GATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outupper.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlower.data)[i] = NaN
+                retCode = lib.TA_GATOR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outupper.data)+(lookback if lookback > 0 else 0) , <double *>(outlower.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_GATOR_Lookback(jawperiod, jawshift, teethperiod, teethshift, lipsperiod, lipsshift)
+            endidx = <int>length - begidx - 1
+            outupper = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outlower = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outupper.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outlower.data)[i] = NaN
+                retCode = lib.TA_GATOR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , jawperiod , jawshift , teethperiod , teethshift , lipsperiod , lipsshift , &outbegidx , &outnbelement , <double *>(outupper.data)+(lookback if lookback > 0 else 0) , <double *>(outlower.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_GATOR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_GATOR", retCode)
     return outupper , outlower 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5398,7 +7209,7 @@ def HA( np.ndarray open not None , np.ndarray high not None , np.ndarray low not
         haclose
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5414,23 +7225,53 @@ def HA( np.ndarray open not None , np.ndarray high not None , np.ndarray low not
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HA_Lookback( )
-        outhaopen = make_double_array(length, lookback)
-        outhahigh = make_double_array(length, lookback)
-        outhalow = make_double_array(length, lookback)
-        outhaclose = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HA( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outhaopen.data)+lookback , <double *>(outhahigh.data)+lookback , <double *>(outhalow.data)+lookback , <double *>(outhaclose.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outhaopen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhahigh = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhalow = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhaclose = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HA_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhaopen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhahigh.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhalow.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhaclose.data)[i] = NaN
+                retCode = lib.TA_HA( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outhaopen.data)+(lookback if lookback > 0 else 0) , <double *>(outhahigh.data)+(lookback if lookback > 0 else 0) , <double *>(outhalow.data)+(lookback if lookback > 0 else 0) , <double *>(outhaclose.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_HA_Lookback()
+            endidx = <int>length - begidx - 1
+            outhaopen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhahigh = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhalow = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outhaclose = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhaopen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhahigh.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhalow.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outhaclose.data)[i] = NaN
+                retCode = lib.TA_HA( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outhaopen.data)+(lookback if lookback > 0 else 0) , <double *>(outhahigh.data)+(lookback if lookback > 0 else 0) , <double *>(outhalow.data)+(lookback if lookback > 0 else 0) , <double *>(outhaclose.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HA", retCode)
     return outhaopen , outhahigh , outhalow , outhaclose 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5448,7 +7289,7 @@ def HMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5458,20 +7299,35 @@ def HMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5487,7 +7343,7 @@ def HT_DCPERIOD( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5497,20 +7353,35 @@ def HT_DCPERIOD( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_DCPERIOD_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_DCPERIOD( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_DCPERIOD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_DCPERIOD( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_DCPERIOD_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_DCPERIOD( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_DCPERIOD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_DCPERIOD", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5526,7 +7397,7 @@ def HT_DCPHASE( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5536,20 +7407,35 @@ def HT_DCPHASE( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_DCPHASE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_DCPHASE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_DCPHASE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_DCPHASE( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_DCPHASE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_DCPHASE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_DCPHASE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_DCPHASE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5566,7 +7452,7 @@ def HT_PHASOR( np.ndarray real not None ):
         quadrature
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5577,21 +7463,41 @@ def HT_PHASOR( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_PHASOR_Lookback( )
-        outinphase = make_double_array(length, lookback)
-        outquadrature = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_PHASOR( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outinphase.data)+lookback , <double *>(outquadrature.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinphase = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outquadrature = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_PHASOR_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outinphase.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outquadrature.data)[i] = NaN
+                retCode = lib.TA_HT_PHASOR( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outinphase.data)+(lookback if lookback > 0 else 0) , <double *>(outquadrature.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_PHASOR_Lookback()
+            endidx = <int>length - begidx - 1
+            outinphase = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outquadrature = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outinphase.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outquadrature.data)[i] = NaN
+                retCode = lib.TA_HT_PHASOR( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outinphase.data)+(lookback if lookback > 0 else 0) , <double *>(outquadrature.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_PHASOR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_PHASOR", retCode)
     return outinphase , outquadrature 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5608,7 +7514,7 @@ def HT_SINE( np.ndarray real not None ):
         leadsine
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5619,21 +7525,41 @@ def HT_SINE( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_SINE_Lookback( )
-        outsine = make_double_array(length, lookback)
-        outleadsine = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_SINE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outsine.data)+lookback , <double *>(outleadsine.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outsine = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outleadsine = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_SINE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsine.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outleadsine.data)[i] = NaN
+                retCode = lib.TA_HT_SINE( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outsine.data)+(lookback if lookback > 0 else 0) , <double *>(outleadsine.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_SINE_Lookback()
+            endidx = <int>length - begidx - 1
+            outsine = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outleadsine = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsine.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outleadsine.data)[i] = NaN
+                retCode = lib.TA_HT_SINE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outsine.data)+(lookback if lookback > 0 else 0) , <double *>(outleadsine.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_SINE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_SINE", retCode)
     return outsine , outleadsine 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5649,7 +7575,7 @@ def HT_TRENDLINE( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5659,20 +7585,35 @@ def HT_TRENDLINE( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_TRENDLINE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_TRENDLINE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_TRENDLINE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_TRENDLINE( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_TRENDLINE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_HT_TRENDLINE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_TRENDLINE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_TRENDLINE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5688,7 +7629,7 @@ def HT_TRENDMODE( np.ndarray real not None ):
         integer
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5698,20 +7639,33 @@ def HT_TRENDMODE( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_HT_TRENDMODE_Lookback( )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_HT_TRENDMODE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_HT_TRENDMODE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_HT_TRENDMODE( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_HT_TRENDMODE_Lookback()
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_HT_TRENDMODE( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_HT_TRENDMODE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_HT_TRENDMODE", retCode)
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5727,7 +7681,7 @@ def IBS( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5739,20 +7693,35 @@ def IBS( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_IBS_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_IBS( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_IBS_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_IBS( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_IBS_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_IBS( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_IBS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_IBS", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5775,7 +7744,7 @@ def ICHIMOKU( np.ndarray high not None , np.ndarray low not None , int tenkanper
         senkouspanb
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5789,23 +7758,53 @@ def ICHIMOKU( np.ndarray high not None , np.ndarray low not None , int tenkanper
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ICHIMOKU_Lookback( tenkanperiod , kijunperiod , senkoubperiod )
-        outtenkansen = make_double_array(length, lookback)
-        outkijunsen = make_double_array(length, lookback)
-        outsenkouspana = make_double_array(length, lookback)
-        outsenkouspanb = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ICHIMOKU( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , tenkanperiod , kijunperiod , senkoubperiod , &outbegidx , &outnbelement , <double *>(outtenkansen.data)+lookback , <double *>(outkijunsen.data)+lookback , <double *>(outsenkouspana.data)+lookback , <double *>(outsenkouspanb.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outtenkansen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkijunsen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsenkouspana = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsenkouspanb = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ICHIMOKU_Lookback(tenkanperiod, kijunperiod, senkoubperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outtenkansen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkijunsen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsenkouspana.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsenkouspanb.data)[i] = NaN
+                retCode = lib.TA_ICHIMOKU( 0 , endidx , <double *>(high.data) , <double *>(low.data) , tenkanperiod , kijunperiod , senkoubperiod , &outbegidx , &outnbelement , <double *>(outtenkansen.data)+(lookback if lookback > 0 else 0) , <double *>(outkijunsen.data)+(lookback if lookback > 0 else 0) , <double *>(outsenkouspana.data)+(lookback if lookback > 0 else 0) , <double *>(outsenkouspanb.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_ICHIMOKU_Lookback(tenkanperiod, kijunperiod, senkoubperiod)
+            endidx = <int>length - begidx - 1
+            outtenkansen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkijunsen = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsenkouspana = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsenkouspanb = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outtenkansen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkijunsen.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsenkouspana.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsenkouspanb.data)[i] = NaN
+                retCode = lib.TA_ICHIMOKU( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , tenkanperiod , kijunperiod , senkoubperiod , &outbegidx , &outnbelement , <double *>(outtenkansen.data)+(lookback if lookback > 0 else 0) , <double *>(outkijunsen.data)+(lookback if lookback > 0 else 0) , <double *>(outsenkouspana.data)+(lookback if lookback > 0 else 0) , <double *>(outsenkouspanb.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ICHIMOKU", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ICHIMOKU", retCode)
     return outtenkansen , outkijunsen , outsenkouspana , outsenkouspanb 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5823,7 +7822,7 @@ def IMI( np.ndarray open not None , np.ndarray close not None , int timeperiod=-
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5834,20 +7833,35 @@ def IMI( np.ndarray open not None , np.ndarray close not None , int timeperiod=-
     length = check_length2(open, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(open.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_IMI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_IMI( 0 , endidx , <double *>(open.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_IMI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_IMI( 0 , endidx , <double *>(open.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(open.data), <double*>(close.data))
+                lookback = begidx + lib.TA_IMI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_IMI( 0 , endidx , <double *>(open.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_IMI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_IMI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5865,7 +7879,7 @@ def KAMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5875,20 +7889,35 @@ def KAMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KAMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KAMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KAMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_KAMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_KAMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_KAMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KAMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KAMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5910,7 +7939,7 @@ def KC( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5924,22 +7953,47 @@ def KC( np.ndarray high not None , np.ndarray low not None , np.ndarray close no
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KC_Lookback( timeperiod , atrperiod , nbdev )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , atrperiod , nbdev , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KC_Lookback(timeperiod, atrperiod, nbdev)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_KC( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , atrperiod , nbdev , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_KC_Lookback(timeperiod, atrperiod, nbdev)
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_KC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , atrperiod , nbdev , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KC", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -5963,7 +8017,7 @@ def KDJ( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         j
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -5977,22 +8031,47 @@ def KDJ( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KDJ_Lookback( fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype )
-        outk = make_double_array(length, lookback)
-        outd = make_double_array(length, lookback)
-        outj = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KDJ( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outk.data)+lookback , <double *>(outd.data)+lookback , <double *>(outj.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outj = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KDJ_Lookback(fastk_period, slowk_period, slowk_matype, slowd_period, slowd_matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outj.data)[i] = NaN
+                retCode = lib.TA_KDJ( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outk.data)+(lookback if lookback > 0 else 0) , <double *>(outd.data)+(lookback if lookback > 0 else 0) , <double *>(outj.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_KDJ_Lookback(fastk_period, slowk_period, slowk_matype, slowd_period, slowd_matype)
+            endidx = <int>length - begidx - 1
+            outk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outj = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outj.data)[i] = NaN
+                retCode = lib.TA_KDJ( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outk.data)+(lookback if lookback > 0 else 0) , <double *>(outd.data)+(lookback if lookback > 0 else 0) , <double *>(outj.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KDJ", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KDJ", retCode)
     return outk , outd , outj 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6019,7 +8098,7 @@ def KST( np.ndarray real not None , int roc1period=-2**31 , int roc2period=-2**3
         kstsignal
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6030,21 +8109,41 @@ def KST( np.ndarray real not None , int roc1period=-2**31 , int roc2period=-2**3
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KST_Lookback( roc1period , roc2period , roc3period , roc4period , sma1period , sma2period , sma3period , sma4period , signalperiod )
-        outkst = make_double_array(length, lookback)
-        outkstsignal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KST( 0 , endidx , <double *>(real.data)+begidx , roc1period , roc2period , roc3period , roc4period , sma1period , sma2period , sma3period , sma4period , signalperiod , &outbegidx , &outnbelement , <double *>(outkst.data)+lookback , <double *>(outkstsignal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outkst = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkstsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KST_Lookback(roc1period, roc2period, roc3period, roc4period, sma1period, sma2period, sma3period, sma4period, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkst.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkstsignal.data)[i] = NaN
+                retCode = lib.TA_KST( 0 , endidx , <double *>(real.data) , roc1period , roc2period , roc3period , roc4period , sma1period , sma2period , sma3period , sma4period , signalperiod , &outbegidx , &outnbelement , <double *>(outkst.data)+(lookback if lookback > 0 else 0) , <double *>(outkstsignal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_KST_Lookback(roc1period, roc2period, roc3period, roc4period, sma1period, sma2period, sma3period, sma4period, signalperiod)
+            endidx = <int>length - begidx - 1
+            outkst = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkstsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkst.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkstsignal.data)[i] = NaN
+                retCode = lib.TA_KST( 0 , endidx , <double *>(real.data)+begidx , roc1period , roc2period , roc3period , roc4period , sma1period , sma2period , sma3period , sma4period , signalperiod , &outbegidx , &outnbelement , <double *>(outkst.data)+(lookback if lookback > 0 else 0) , <double *>(outkstsignal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KST", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KST", retCode)
     return outkst , outkstsignal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6073,7 +8172,7 @@ def KSTEXT( np.ndarray real not None , int roc1period=-2**31 , int roc2period=-2
         kstsignal
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6084,21 +8183,41 @@ def KSTEXT( np.ndarray real not None , int roc1period=-2**31 , int roc2period=-2
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KSTEXT_Lookback( roc1period , roc2period , roc3period , roc4period , ma1period , ma2period , ma3period , ma4period , signalperiod , rocmatype , signalmatype )
-        outkst = make_double_array(length, lookback)
-        outkstsignal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KSTEXT( 0 , endidx , <double *>(real.data)+begidx , roc1period , roc2period , roc3period , roc4period , ma1period , ma2period , ma3period , ma4period , signalperiod , rocmatype , signalmatype , &outbegidx , &outnbelement , <double *>(outkst.data)+lookback , <double *>(outkstsignal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outkst = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkstsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KSTEXT_Lookback(roc1period, roc2period, roc3period, roc4period, ma1period, ma2period, ma3period, ma4period, signalperiod, rocmatype, signalmatype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkst.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkstsignal.data)[i] = NaN
+                retCode = lib.TA_KSTEXT( 0 , endidx , <double *>(real.data) , roc1period , roc2period , roc3period , roc4period , ma1period , ma2period , ma3period , ma4period , signalperiod , rocmatype , signalmatype , &outbegidx , &outnbelement , <double *>(outkst.data)+(lookback if lookback > 0 else 0) , <double *>(outkstsignal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_KSTEXT_Lookback(roc1period, roc2period, roc3period, roc4period, ma1period, ma2period, ma3period, ma4period, signalperiod, rocmatype, signalmatype)
+            endidx = <int>length - begidx - 1
+            outkst = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkstsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkst.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkstsignal.data)[i] = NaN
+                retCode = lib.TA_KSTEXT( 0 , endidx , <double *>(real.data)+begidx , roc1period , roc2period , roc3period , roc4period , ma1period , ma2period , ma3period , ma4period , signalperiod , rocmatype , signalmatype , &outbegidx , &outnbelement , <double *>(outkst.data)+(lookback if lookback > 0 else 0) , <double *>(outkstsignal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KSTEXT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KSTEXT", retCode)
     return outkst , outkstsignal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6116,7 +8235,7 @@ def KURTOSIS( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6126,20 +8245,35 @@ def KURTOSIS( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KURTOSIS_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KURTOSIS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KURTOSIS_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_KURTOSIS( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_KURTOSIS_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_KURTOSIS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KURTOSIS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KURTOSIS", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6160,7 +8294,7 @@ def KVO( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         kvosignal
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6174,21 +8308,41 @@ def KVO( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_KVO_Lookback( fastperiod , slowperiod , signalperiod )
-        outkvo = make_double_array(length, lookback)
-        outkvosignal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_KVO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outkvo.data)+lookback , <double *>(outkvosignal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outkvo = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkvosignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_KVO_Lookback(fastperiod, slowperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkvo.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkvosignal.data)[i] = NaN
+                retCode = lib.TA_KVO( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outkvo.data)+(lookback if lookback > 0 else 0) , <double *>(outkvosignal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_KVO_Lookback(fastperiod, slowperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outkvo = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outkvosignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkvo.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outkvosignal.data)[i] = NaN
+                retCode = lib.TA_KVO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outkvo.data)+(lookback if lookback > 0 else 0) , <double *>(outkvosignal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_KVO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_KVO", retCode)
     return outkvo , outkvosignal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6206,7 +8360,7 @@ def LINEARREG( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6216,20 +8370,35 @@ def LINEARREG( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LINEARREG_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LINEARREG( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LINEARREG_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LINEARREG_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LINEARREG", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LINEARREG", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6247,7 +8416,7 @@ def LINEARREG_ANGLE( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6257,20 +8426,35 @@ def LINEARREG_ANGLE( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LINEARREG_ANGLE_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LINEARREG_ANGLE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LINEARREG_ANGLE_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_ANGLE( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LINEARREG_ANGLE_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_ANGLE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LINEARREG_ANGLE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LINEARREG_ANGLE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6288,7 +8472,7 @@ def LINEARREG_INTERCEPT( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6298,20 +8482,35 @@ def LINEARREG_INTERCEPT( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LINEARREG_INTERCEPT_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LINEARREG_INTERCEPT( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LINEARREG_INTERCEPT_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_INTERCEPT( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LINEARREG_INTERCEPT_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_INTERCEPT( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LINEARREG_INTERCEPT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LINEARREG_INTERCEPT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6329,7 +8528,7 @@ def LINEARREG_SLOPE( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6339,20 +8538,35 @@ def LINEARREG_SLOPE( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LINEARREG_SLOPE_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LINEARREG_SLOPE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LINEARREG_SLOPE_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_SLOPE( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LINEARREG_SLOPE_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LINEARREG_SLOPE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LINEARREG_SLOPE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LINEARREG_SLOPE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6368,7 +8582,7 @@ def LN( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6378,20 +8592,35 @@ def LN( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LN_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LN( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LN_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6407,7 +8636,7 @@ def LOG10( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6417,20 +8646,35 @@ def LOG10( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_LOG10_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_LOG10( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_LOG10_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LOG10( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_LOG10_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_LOG10( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_LOG10", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_LOG10", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6449,7 +8693,7 @@ def MA( np.ndarray real not None , int timeperiod=-2**31 , int matype=0 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6459,20 +8703,35 @@ def MA( np.ndarray real not None , int timeperiod=-2**31 , int matype=0 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MA_Lookback( timeperiod , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MA_Lookback(timeperiod, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MA( 0 , endidx , <double *>(real.data) , timeperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MA_Lookback(timeperiod, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6494,7 +8753,7 @@ def MACD( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**
         macdhist
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6506,22 +8765,47 @@ def MACD( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MACD_Lookback( fastperiod , slowperiod , signalperiod )
-        outmacd = make_double_array(length, lookback)
-        outmacdsignal = make_double_array(length, lookback)
-        outmacdhist = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MACD( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+lookback , <double *>(outmacdsignal.data)+lookback , <double *>(outmacdhist.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MACD_Lookback(fastperiod, slowperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACD( 0 , endidx , <double *>(real.data) , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MACD_Lookback(fastperiod, slowperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACD( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MACD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MACD", retCode)
     return outmacd , outmacdsignal , outmacdhist 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6546,7 +8830,7 @@ def MACDEXT( np.ndarray real not None , int fastperiod=-2**31 , int fastmatype=0
         macdhist
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6558,22 +8842,47 @@ def MACDEXT( np.ndarray real not None , int fastperiod=-2**31 , int fastmatype=0
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MACDEXT_Lookback( fastperiod , fastmatype , slowperiod , slowmatype , signalperiod , signalmatype )
-        outmacd = make_double_array(length, lookback)
-        outmacdsignal = make_double_array(length, lookback)
-        outmacdhist = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MACDEXT( 0 , endidx , <double *>(real.data)+begidx , fastperiod , fastmatype , slowperiod , slowmatype , signalperiod , signalmatype , &outbegidx , &outnbelement , <double *>(outmacd.data)+lookback , <double *>(outmacdsignal.data)+lookback , <double *>(outmacdhist.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MACDEXT_Lookback(fastperiod, fastmatype, slowperiod, slowmatype, signalperiod, signalmatype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACDEXT( 0 , endidx , <double *>(real.data) , fastperiod , fastmatype , slowperiod , slowmatype , signalperiod , signalmatype , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MACDEXT_Lookback(fastperiod, fastmatype, slowperiod, slowmatype, signalperiod, signalmatype)
+            endidx = <int>length - begidx - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACDEXT( 0 , endidx , <double *>(real.data)+begidx , fastperiod , fastmatype , slowperiod , slowmatype , signalperiod , signalmatype , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MACDEXT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MACDEXT", retCode)
     return outmacd , outmacdsignal , outmacdhist 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6593,7 +8902,7 @@ def MACDFIX( np.ndarray real not None , int signalperiod=-2**31 ):
         macdhist
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6605,22 +8914,47 @@ def MACDFIX( np.ndarray real not None , int signalperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MACDFIX_Lookback( signalperiod )
-        outmacd = make_double_array(length, lookback)
-        outmacdsignal = make_double_array(length, lookback)
-        outmacdhist = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MACDFIX( 0 , endidx , <double *>(real.data)+begidx , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+lookback , <double *>(outmacdsignal.data)+lookback , <double *>(outmacdhist.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MACDFIX_Lookback(signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACDFIX( 0 , endidx , <double *>(real.data) , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MACDFIX_Lookback(signalperiod)
+            endidx = <int>length - begidx - 1
+            outmacd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacd.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdhist.data)[i] = NaN
+                retCode = lib.TA_MACDFIX( 0 , endidx , <double *>(real.data)+begidx , signalperiod , &outbegidx , &outnbelement , <double *>(outmacd.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdhist.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MACDFIX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MACDFIX", retCode)
     return outmacd , outmacdsignal , outmacdhist 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6642,7 +8976,7 @@ def MACDV( np.ndarray high not None , np.ndarray low not None , np.ndarray close
         macdvhist
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6656,22 +8990,47 @@ def MACDV( np.ndarray high not None , np.ndarray low not None , np.ndarray close
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MACDV_Lookback( fastperiod , slowperiod , signalperiod )
-        outmacdv = make_double_array(length, lookback)
-        outmacdvsignal = make_double_array(length, lookback)
-        outmacdvhist = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MACDV( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacdv.data)+lookback , <double *>(outmacdvsignal.data)+lookback , <double *>(outmacdvhist.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmacdv = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdvsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdvhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MACDV_Lookback(fastperiod, slowperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdv.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdvsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdvhist.data)[i] = NaN
+                retCode = lib.TA_MACDV( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacdv.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdvsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdvhist.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_MACDV_Lookback(fastperiod, slowperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outmacdv = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdvsignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmacdvhist = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdv.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdvsignal.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmacdvhist.data)[i] = NaN
+                retCode = lib.TA_MACDV( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outmacdv.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdvsignal.data)+(lookback if lookback > 0 else 0) , <double *>(outmacdvhist.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MACDV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MACDV", retCode)
     return outmacdv , outmacdvsignal , outmacdvhist 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6694,7 +9053,7 @@ def MAENV( np.ndarray real not None , int timeperiod=-2**31 , double percentup=-
         lowerband
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6706,22 +9065,47 @@ def MAENV( np.ndarray real not None , int timeperiod=-2**31 , double percentup=-
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MAENV_Lookback( timeperiod , percentup , percentdn , matype )
-        outrealupperband = make_double_array(length, lookback)
-        outrealmiddleband = make_double_array(length, lookback)
-        outreallowerband = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MAENV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , percentup , percentdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+lookback , <double *>(outrealmiddleband.data)+lookback , <double *>(outreallowerband.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MAENV_Lookback(timeperiod, percentup, percentdn, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_MAENV( 0 , endidx , <double *>(real.data) , timeperiod , percentup , percentdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MAENV_Lookback(timeperiod, percentup, percentdn, matype)
+            endidx = <int>length - begidx - 1
+            outrealupperband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outrealmiddleband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outreallowerband = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealupperband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outrealmiddleband.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreallowerband.data)[i] = NaN
+                retCode = lib.TA_MAENV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , percentup , percentdn , matype , &outbegidx , &outnbelement , <double *>(outrealupperband.data)+(lookback if lookback > 0 else 0) , <double *>(outrealmiddleband.data)+(lookback if lookback > 0 else 0) , <double *>(outreallowerband.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MAENV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MAENV", retCode)
     return outrealupperband , outrealmiddleband , outreallowerband 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6741,7 +9125,7 @@ def MAMA( np.ndarray real not None , double fastlimit=-4e37 , double slowlimit=-
         fama
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6752,21 +9136,41 @@ def MAMA( np.ndarray real not None , double fastlimit=-4e37 , double slowlimit=-
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MAMA_Lookback( fastlimit , slowlimit )
-        outmama = make_double_array(length, lookback)
-        outfama = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MAMA( 0 , endidx , <double *>(real.data)+begidx , fastlimit , slowlimit , &outbegidx , &outnbelement , <double *>(outmama.data)+lookback , <double *>(outfama.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmama = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfama = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MAMA_Lookback(fastlimit, slowlimit)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmama.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfama.data)[i] = NaN
+                retCode = lib.TA_MAMA( 0 , endidx , <double *>(real.data) , fastlimit , slowlimit , &outbegidx , &outnbelement , <double *>(outmama.data)+(lookback if lookback > 0 else 0) , <double *>(outfama.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MAMA_Lookback(fastlimit, slowlimit)
+            endidx = <int>length - begidx - 1
+            outmama = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfama = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmama.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfama.data)[i] = NaN
+                retCode = lib.TA_MAMA( 0 , endidx , <double *>(real.data)+begidx , fastlimit , slowlimit , &outbegidx , &outnbelement , <double *>(outmama.data)+(lookback if lookback > 0 else 0) , <double *>(outfama.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MAMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MAMA", retCode)
     return outmama , outfama 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6782,7 +9186,7 @@ def MARKETFI( np.ndarray high not None , np.ndarray low not None , np.ndarray vo
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6794,20 +9198,35 @@ def MARKETFI( np.ndarray high not None , np.ndarray low not None , np.ndarray vo
     length = check_length3(high, low, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MARKETFI_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MARKETFI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MARKETFI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MARKETFI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_MARKETFI_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MARKETFI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MARKETFI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MARKETFI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6826,7 +9245,7 @@ def MASSI( np.ndarray high not None , np.ndarray low not None , int fastperiod=-
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6837,20 +9256,35 @@ def MASSI( np.ndarray high not None , np.ndarray low not None , int fastperiod=-
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MASSI_Lookback( fastperiod , slowperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MASSI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MASSI_Lookback(fastperiod, slowperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MASSI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_MASSI_Lookback(fastperiod, slowperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MASSI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , fastperiod , slowperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MASSI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MASSI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6871,7 +9305,7 @@ def MAVP( np.ndarray real not None , np.ndarray periods not None , int minperiod
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6882,20 +9316,35 @@ def MAVP( np.ndarray real not None , np.ndarray periods not None , int minperiod
     length = check_length2(real, periods)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real.data), <double*>(periods.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MAVP_Lookback( minperiod , maxperiod , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MAVP( 0 , endidx , <double *>(real.data)+begidx , <double *>(periods.data)+begidx , minperiod , maxperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0] and (<double*>(periods.data))[0] == (<double*>(periods.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MAVP_Lookback(minperiod, maxperiod, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MAVP( 0 , endidx , <double *>(real.data) , <double *>(periods.data) , minperiod , maxperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real.data), <double*>(periods.data))
+                lookback = begidx + lib.TA_MAVP_Lookback(minperiod, maxperiod, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MAVP( 0 , endidx , <double *>(real.data)+begidx , <double *>(periods.data)+begidx , minperiod , maxperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MAVP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MAVP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6913,7 +9362,7 @@ def MAX( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6923,20 +9372,35 @@ def MAX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MAX_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MAX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MAX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MAX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MAX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MAX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MAX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MAX", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6954,7 +9418,7 @@ def MAXINDEX( np.ndarray real not None , int timeperiod=-2**31 ):
         integer
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -6964,24 +9428,38 @@ def MAXINDEX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MAXINDEX_Lookback( timeperiod )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MAXINDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MAXINDEX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MAXINDEX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MAXINDEX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MAXINDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MAXINDEX", retCode)
+    if begidx:
+        outinteger_data = <int*>outinteger.data
         with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MAXINDEX", retCode)
-    outinteger_data = <int*>outinteger.data
-    with nogil:
-        for i from lookback <= i < length:
-            outinteger_data[i] += begidx
+            for i from lookback <= i < length:
+                outinteger_data[i] += begidx
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -6999,7 +9477,7 @@ def MCGD( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7009,20 +9487,35 @@ def MCGD( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MCGD_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MCGD( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MCGD_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MCGD( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MCGD_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MCGD( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MCGD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MCGD", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7040,7 +9533,7 @@ def MEDIAN( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7050,20 +9543,35 @@ def MEDIAN( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MEDIAN_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MEDIAN( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MEDIAN_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MEDIAN( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MEDIAN_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MEDIAN( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MEDIAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MEDIAN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7079,7 +9587,7 @@ def MEDPRICE( np.ndarray high not None , np.ndarray low not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7090,20 +9598,35 @@ def MEDPRICE( np.ndarray high not None , np.ndarray low not None ):
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MEDPRICE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MEDPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MEDPRICE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MEDPRICE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_MEDPRICE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MEDPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MEDPRICE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MEDPRICE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7121,7 +9644,7 @@ def MFI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7134,20 +9657,35 @@ def MFI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MFI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MFI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MFI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MFI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_MFI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MFI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MFI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MFI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7165,7 +9703,7 @@ def MIDPOINT( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7175,20 +9713,35 @@ def MIDPOINT( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MIDPOINT_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MIDPOINT( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MIDPOINT_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIDPOINT( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MIDPOINT_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIDPOINT( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MIDPOINT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MIDPOINT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7206,7 +9759,7 @@ def MIDPRICE( np.ndarray high not None , np.ndarray low not None , int timeperio
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7217,20 +9770,35 @@ def MIDPRICE( np.ndarray high not None , np.ndarray low not None , int timeperio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MIDPRICE_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MIDPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MIDPRICE_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIDPRICE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_MIDPRICE_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIDPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MIDPRICE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MIDPRICE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7248,7 +9816,7 @@ def MIN( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7258,20 +9826,35 @@ def MIN( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MIN_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MIN( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MIN_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIN( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MIN_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MIN( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MIN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MIN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7289,7 +9872,7 @@ def MININDEX( np.ndarray real not None , int timeperiod=-2**31 ):
         integer
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7299,24 +9882,38 @@ def MININDEX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MININDEX_Lookback( timeperiod )
-        outinteger = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MININDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MININDEX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MININDEX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MININDEX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outinteger.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MININDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outinteger.data)+(lookback if lookback > 0 else 0) )
     finally:
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MININDEX", retCode)
+    if begidx:
+        outinteger_data = <int*>outinteger.data
         with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MININDEX", retCode)
-    outinteger_data = <int*>outinteger.data
-    with nogil:
-        for i from lookback <= i < length:
-            outinteger_data[i] += begidx
+            for i from lookback <= i < length:
+                outinteger_data[i] += begidx
     return outinteger 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7335,7 +9932,7 @@ def MINMAX( np.ndarray real not None , int timeperiod=-2**31 ):
         max
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7346,21 +9943,41 @@ def MINMAX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MINMAX_Lookback( timeperiod )
-        outmin = make_double_array(length, lookback)
-        outmax = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MINMAX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outmin.data)+lookback , <double *>(outmax.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmin = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmax = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MINMAX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmin.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmax.data)[i] = NaN
+                retCode = lib.TA_MINMAX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outmin.data)+(lookback if lookback > 0 else 0) , <double *>(outmax.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MINMAX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outmin = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outmax = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmin.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmax.data)[i] = NaN
+                retCode = lib.TA_MINMAX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outmin.data)+(lookback if lookback > 0 else 0) , <double *>(outmax.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MINMAX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MINMAX", retCode)
     return outmin , outmax 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7379,7 +9996,7 @@ def MINMAXINDEX( np.ndarray real not None , int timeperiod=-2**31 ):
         maxidx
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7390,29 +10007,47 @@ def MINMAXINDEX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_int_array(0, 0), make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MINMAXINDEX_Lookback( timeperiod )
-        outminidx = make_int_array(length, lookback)
-        outmaxidx = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MINMAXINDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outminidx.data)+lookback , <int *>(outmaxidx.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outminidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outmaxidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MINMAXINDEX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outminidx.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outmaxidx.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MINMAXINDEX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <int *>(outminidx.data)+(lookback if lookback > 0 else 0) , <int *>(outmaxidx.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MINMAXINDEX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outminidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outmaxidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    memset(<int*>outminidx.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outmaxidx.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_MINMAXINDEX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <int *>(outminidx.data)+(lookback if lookback > 0 else 0) , <int *>(outmaxidx.data)+(lookback if lookback > 0 else 0) )
     finally:
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MINMAXINDEX", retCode)
+    if begidx:
+        outminidx_data = <int*>outminidx.data
         with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MINMAXINDEX", retCode)
-    outminidx_data = <int*>outminidx.data
-    with nogil:
-        for i from lookback <= i < length:
-            outminidx_data[i] += begidx
-    outmaxidx_data = <int*>outmaxidx.data
-    with nogil:
-        for i from lookback <= i < length:
-            outmaxidx_data[i] += begidx
+            for i from lookback <= i < length:
+                outminidx_data[i] += begidx
+    if begidx:
+        outmaxidx_data = <int*>outmaxidx.data
+        with nogil:
+            for i from lookback <= i < length:
+                outmaxidx_data[i] += begidx
     return outminidx , outmaxidx 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7430,7 +10065,7 @@ def MINUS_DI( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7442,20 +10077,35 @@ def MINUS_DI( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MINUS_DI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MINUS_DI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MINUS_DI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MINUS_DI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_MINUS_DI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MINUS_DI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MINUS_DI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MINUS_DI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7473,7 +10123,7 @@ def MINUS_DM( np.ndarray high not None , np.ndarray low not None , int timeperio
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7484,20 +10134,35 @@ def MINUS_DM( np.ndarray high not None , np.ndarray low not None , int timeperio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MINUS_DM_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MINUS_DM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MINUS_DM_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MINUS_DM( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_MINUS_DM_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MINUS_DM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MINUS_DM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MINUS_DM", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7515,7 +10180,7 @@ def MOM( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7525,20 +10190,35 @@ def MOM( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MOM_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MOM( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MOM_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MOM( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_MOM_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MOM( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MOM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MOM", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7555,7 +10235,7 @@ def MULT( np.ndarray real0 not None , np.ndarray real1 not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7566,20 +10246,35 @@ def MULT( np.ndarray real0 not None , np.ndarray real1 not None ):
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_MULT_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_MULT( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_MULT_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MULT( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_MULT_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_MULT( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_MULT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_MULT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7597,7 +10292,7 @@ def NATR( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7609,20 +10304,35 @@ def NATR( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_NATR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_NATR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_NATR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_NATR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_NATR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_NATR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_NATR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_NATR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7638,7 +10348,7 @@ def NVI( np.ndarray close not None , np.ndarray volume not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7649,20 +10359,35 @@ def NVI( np.ndarray close not None , np.ndarray volume not None ):
     length = check_length2(close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_NVI_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_NVI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_NVI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_NVI( 0 , endidx , <double *>(close.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_NVI_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_NVI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_NVI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_NVI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7679,7 +10404,7 @@ def OBV( np.ndarray real not None , np.ndarray volume not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7690,20 +10415,35 @@ def OBV( np.ndarray real not None , np.ndarray volume not None ):
     length = check_length2(real, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_OBV_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_OBV( 0 , endidx , <double *>(real.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_OBV_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_OBV( 0 , endidx , <double *>(real.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_OBV_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_OBV( 0 , endidx , <double *>(real.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_OBV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_OBV", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7724,7 +10464,7 @@ def PERCENTB( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7734,20 +10474,35 @@ def PERCENTB( np.ndarray real not None , int timeperiod=-2**31 , double nbdevup=
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PERCENTB_Lookback( timeperiod , nbdevup , nbdevdn , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PERCENTB( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PERCENTB_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTB( 0 , endidx , <double *>(real.data) , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_PERCENTB_Lookback(timeperiod, nbdevup, nbdevdn, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTB( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdevup , nbdevdn , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PERCENTB", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PERCENTB", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7766,7 +10521,7 @@ def PERCENTILE( np.ndarray real not None , int timeperiod=-2**31 , double percen
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7776,20 +10531,35 @@ def PERCENTILE( np.ndarray real not None , int timeperiod=-2**31 , double percen
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PERCENTILE_Lookback( timeperiod , percentile )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PERCENTILE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , percentile , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PERCENTILE_Lookback(timeperiod, percentile)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTILE( 0 , endidx , <double *>(real.data) , timeperiod , percentile , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_PERCENTILE_Lookback(timeperiod, percentile)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTILE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , percentile , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PERCENTILE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PERCENTILE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7807,7 +10577,7 @@ def PERCENTRANK( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7817,20 +10587,35 @@ def PERCENTRANK( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PERCENTRANK_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PERCENTRANK( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PERCENTRANK_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTRANK( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_PERCENTRANK_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PERCENTRANK( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PERCENTRANK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PERCENTRANK", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7848,7 +10633,7 @@ def PLUS_DI( np.ndarray high not None , np.ndarray low not None , np.ndarray clo
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7860,20 +10645,35 @@ def PLUS_DI( np.ndarray high not None , np.ndarray low not None , np.ndarray clo
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PLUS_DI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PLUS_DI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PLUS_DI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PLUS_DI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_PLUS_DI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PLUS_DI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PLUS_DI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PLUS_DI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7891,7 +10691,7 @@ def PLUS_DM( np.ndarray high not None , np.ndarray low not None , int timeperiod
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7902,20 +10702,35 @@ def PLUS_DM( np.ndarray high not None , np.ndarray low not None , int timeperiod
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PLUS_DM_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PLUS_DM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PLUS_DM_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PLUS_DM( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_PLUS_DM_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PLUS_DM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PLUS_DM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PLUS_DM", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7935,7 +10750,7 @@ def PPO( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7945,20 +10760,35 @@ def PPO( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PPO_Lookback( fastperiod , slowperiod , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PPO( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PPO_Lookback(fastperiod, slowperiod, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PPO( 0 , endidx , <double *>(real.data) , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_PPO_Lookback(fastperiod, slowperiod, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PPO( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PPO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PPO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -7977,7 +10807,7 @@ def PSO( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -7989,20 +10819,35 @@ def PSO( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PSO_Lookback( fastk_period , emaperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PSO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , emaperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PSO_Lookback(fastk_period, emaperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PSO( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , fastk_period , emaperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_PSO_Lookback(fastk_period, emaperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PSO( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , emaperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PSO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PSO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8020,7 +10865,7 @@ def PSY( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8030,20 +10875,35 @@ def PSY( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PSY_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PSY( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PSY_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PSY( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_PSY_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PSY( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PSY", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PSY", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8059,7 +10919,7 @@ def PVI( np.ndarray close not None , np.ndarray volume not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8070,20 +10930,35 @@ def PVI( np.ndarray close not None , np.ndarray volume not None ):
     length = check_length2(close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PVI_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PVI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PVI_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVI( 0 , endidx , <double *>(close.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_PVI_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVI( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PVI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PVI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8103,7 +10978,7 @@ def PVO( np.ndarray volume not None , int fastperiod=-2**31 , int slowperiod=-2*
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8113,20 +10988,35 @@ def PVO( np.ndarray volume not None , int fastperiod=-2**31 , int slowperiod=-2*
     length = volume.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PVO_Lookback( fastperiod , slowperiod , matype )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PVO( 0 , endidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PVO_Lookback(fastperiod, slowperiod, matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVO( 0 , endidx , <double *>(volume.data) , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(volume.data))
+                lookback = begidx + lib.TA_PVO_Lookback(fastperiod, slowperiod, matype)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVO( 0 , endidx , <double *>(volume.data)+begidx , fastperiod , slowperiod , matype , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PVO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PVO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8142,7 +11032,7 @@ def PVT( np.ndarray close not None , np.ndarray volume not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8153,20 +11043,35 @@ def PVT( np.ndarray close not None , np.ndarray volume not None ):
     length = check_length2(close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_PVT_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_PVT( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_PVT_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVT( 0 , endidx , <double *>(close.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_PVT_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_PVT( 0 , endidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_PVT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_PVT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8184,7 +11089,7 @@ def QSTICK( np.ndarray open not None , np.ndarray close not None , int timeperio
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8195,20 +11100,35 @@ def QSTICK( np.ndarray open not None , np.ndarray close not None , int timeperio
     length = check_length2(open, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(open.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_QSTICK_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_QSTICK( 0 , endidx , <double *>(open.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_QSTICK_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_QSTICK( 0 , endidx , <double *>(open.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(open.data), <double*>(close.data))
+                lookback = begidx + lib.TA_QSTICK_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_QSTICK( 0 , endidx , <double *>(open.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_QSTICK", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_QSTICK", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8226,7 +11146,7 @@ def RMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8236,20 +11156,35 @@ def RMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_RMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_RMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_RMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_RMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_RMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_RMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8267,7 +11202,7 @@ def ROC( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8277,20 +11212,35 @@ def ROC( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ROC_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ROC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ROC_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROC( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ROC_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROC( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ROC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ROC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8308,7 +11258,7 @@ def ROCP( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8318,20 +11268,35 @@ def ROCP( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ROCP_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ROCP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ROCP_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCP( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ROCP_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ROCP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ROCP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8349,7 +11314,7 @@ def ROCR( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8359,20 +11324,35 @@ def ROCR( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ROCR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ROCR( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ROCR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCR( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ROCR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCR( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ROCR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ROCR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8390,7 +11370,7 @@ def ROCR100( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8400,20 +11380,35 @@ def ROCR100( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ROCR100_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ROCR100( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ROCR100_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCR100( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ROCR100_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROCR100( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ROCR100", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ROCR100", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8432,7 +11427,7 @@ def ROGERSSATCHELL( np.ndarray open not None , np.ndarray high not None , np.nda
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8445,20 +11440,35 @@ def ROGERSSATCHELL( np.ndarray open not None , np.ndarray high not None , np.nda
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ROGERSSATCHELL_Lookback( timeperiod , annualization )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ROGERSSATCHELL( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ROGERSSATCHELL_Lookback(timeperiod, annualization)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROGERSSATCHELL( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ROGERSSATCHELL_Lookback(timeperiod, annualization)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ROGERSSATCHELL( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ROGERSSATCHELL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ROGERSSATCHELL", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8476,7 +11486,7 @@ def RSI( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8486,20 +11496,35 @@ def RSI( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_RSI_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_RSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_RSI_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RSI( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_RSI_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_RSI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_RSI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8518,7 +11543,7 @@ def RVI( np.ndarray real not None , int timeperiod=-2**31 , int stddevperiod=-2*
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8528,20 +11553,35 @@ def RVI( np.ndarray real not None , int timeperiod=-2**31 , int stddevperiod=-2*
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_RVI_Lookback( timeperiod , stddevperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_RVI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_RVI_Lookback(timeperiod, stddevperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVI( 0 , endidx , <double *>(real.data) , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_RVI_Lookback(timeperiod, stddevperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_RVI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_RVI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8560,7 +11600,7 @@ def RVIR( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8571,20 +11611,35 @@ def RVIR( np.ndarray high not None , np.ndarray low not None , int timeperiod=-2
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_RVIR_Lookback( timeperiod , stddevperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_RVIR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_RVIR_Lookback(timeperiod, stddevperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVIR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_RVIR_Lookback(timeperiod, stddevperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVIR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , timeperiod , stddevperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_RVIR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_RVIR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8602,7 +11657,7 @@ def RVOL( np.ndarray volume not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8612,20 +11667,35 @@ def RVOL( np.ndarray volume not None , int timeperiod=-2**31 ):
     length = volume.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_RVOL_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_RVOL( 0 , endidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_RVOL_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVOL( 0 , endidx , <double *>(volume.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(volume.data))
+                lookback = begidx + lib.TA_RVOL_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_RVOL( 0 , endidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_RVOL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_RVOL", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8644,7 +11714,7 @@ def SAR( np.ndarray high not None , np.ndarray low not None , double acceleratio
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8655,20 +11725,35 @@ def SAR( np.ndarray high not None , np.ndarray low not None , double acceleratio
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SAR_Lookback( acceleration , maximum )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SAR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , acceleration , maximum , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SAR_Lookback(acceleration, maximum)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SAR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , acceleration , maximum , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_SAR_Lookback(acceleration, maximum)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SAR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , acceleration , maximum , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SAR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8693,7 +11778,7 @@ def SAREXT( np.ndarray high not None , np.ndarray low not None , double startval
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8704,20 +11789,35 @@ def SAREXT( np.ndarray high not None , np.ndarray low not None , double startval
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SAREXT_Lookback( startvalue , offsetonreverse , accelerationinitlong , accelerationlong , accelerationmaxlong , accelerationinitshort , accelerationshort , accelerationmaxshort )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SAREXT( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , startvalue , offsetonreverse , accelerationinitlong , accelerationlong , accelerationmaxlong , accelerationinitshort , accelerationshort , accelerationmaxshort , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SAREXT_Lookback(startvalue, offsetonreverse, accelerationinitlong, accelerationlong, accelerationmaxlong, accelerationinitshort, accelerationshort, accelerationmaxshort)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SAREXT( 0 , endidx , <double *>(high.data) , <double *>(low.data) , startvalue , offsetonreverse , accelerationinitlong , accelerationlong , accelerationmaxlong , accelerationinitshort , accelerationshort , accelerationmaxshort , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_SAREXT_Lookback(startvalue, offsetonreverse, accelerationinitlong, accelerationlong, accelerationmaxlong, accelerationinitshort, accelerationshort, accelerationmaxshort)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SAREXT( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , startvalue , offsetonreverse , accelerationinitlong , accelerationlong , accelerationmaxlong , accelerationinitshort , accelerationshort , accelerationmaxshort , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SAREXT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SAREXT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8737,7 +11837,7 @@ def SHARPE( np.ndarray real not None , int timeperiod=-2**31 , double riskfreera
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8747,20 +11847,35 @@ def SHARPE( np.ndarray real not None , int timeperiod=-2**31 , double riskfreera
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SHARPE_Lookback( timeperiod , riskfreerate , annualization )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SHARPE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , riskfreerate , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SHARPE_Lookback(timeperiod, riskfreerate, annualization)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SHARPE( 0 , endidx , <double *>(real.data) , timeperiod , riskfreerate , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SHARPE_Lookback(timeperiod, riskfreerate, annualization)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SHARPE( 0 , endidx , <double *>(real.data)+begidx , timeperiod , riskfreerate , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SHARPE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SHARPE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8778,7 +11893,7 @@ def SI( np.ndarray open not None , np.ndarray high not None , np.ndarray low not
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8791,20 +11906,35 @@ def SI( np.ndarray open not None , np.ndarray high not None , np.ndarray low not
     length = check_length4(open, high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SI_Lookback( limitmove )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(open.data))[0] == (<double*>(open.data))[0] and (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SI_Lookback(limitmove)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SI( 0 , endidx , <double *>(open.data) , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(open.data), <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_SI_Lookback(limitmove)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SI( 0 , endidx , <double *>(open.data)+begidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , limitmove , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8820,7 +11950,7 @@ def SIN( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8830,20 +11960,35 @@ def SIN( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SIN_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SIN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SIN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SIN( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SIN_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SIN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SIN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SIN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8859,7 +12004,7 @@ def SINH( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8869,20 +12014,35 @@ def SINH( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SINH_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SINH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SINH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SINH( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SINH_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SINH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SINH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SINH", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8900,7 +12060,7 @@ def SKEW( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8910,20 +12070,35 @@ def SKEW( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SKEW_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SKEW( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SKEW_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SKEW( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SKEW_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SKEW( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SKEW", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SKEW", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8941,7 +12116,7 @@ def SMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8951,20 +12126,35 @@ def SMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -8986,7 +12176,7 @@ def SMI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         smisignal
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -8999,21 +12189,41 @@ def SMI( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SMI_Lookback( timeperiod , fastperiod , slowperiod , signalperiod )
-        outsmi = make_double_array(length, lookback)
-        outsmisignal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SMI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outsmi.data)+lookback , <double *>(outsmisignal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outsmi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsmisignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SMI_Lookback(timeperiod, fastperiod, slowperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsmi.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsmisignal.data)[i] = NaN
+                retCode = lib.TA_SMI( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outsmi.data)+(lookback if lookback > 0 else 0) , <double *>(outsmisignal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_SMI_Lookback(timeperiod, fastperiod, slowperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outsmi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsmisignal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsmi.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsmisignal.data)[i] = NaN
+                retCode = lib.TA_SMI( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , fastperiod , slowperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outsmi.data)+(lookback if lookback > 0 else 0) , <double *>(outsmisignal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SMI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SMI", retCode)
     return outsmi , outsmisignal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9033,7 +12243,7 @@ def SORTINO( np.ndarray real not None , int timeperiod=-2**31 , double mar=-4e37
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9043,20 +12253,35 @@ def SORTINO( np.ndarray real not None , int timeperiod=-2**31 , double mar=-4e37
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SORTINO_Lookback( timeperiod , mar , annualization )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SORTINO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , mar , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SORTINO_Lookback(timeperiod, mar, annualization)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SORTINO( 0 , endidx , <double *>(real.data) , timeperiod , mar , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SORTINO_Lookback(timeperiod, mar, annualization)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SORTINO( 0 , endidx , <double *>(real.data)+begidx , timeperiod , mar , annualization , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SORTINO", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SORTINO", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9072,7 +12297,7 @@ def SQRT( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9082,20 +12307,35 @@ def SQRT( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SQRT_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SQRT( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SQRT_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SQRT( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SQRT_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SQRT( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SQRT", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SQRT", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9119,7 +12359,7 @@ def SQZMOM( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         squeeze
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9132,21 +12372,39 @@ def SQZMOM( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SQZMOM_Lookback( bbperiod , nbdev , kcperiod , factorwide , factornormal , factornarrow )
-        outmomentum = make_double_array(length, lookback)
-        outsqueeze = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SQZMOM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , bbperiod , nbdev , kcperiod , factorwide , factornormal , factornarrow , &outbegidx , &outnbelement , <double *>(outmomentum.data)+lookback , <int *>(outsqueeze.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outmomentum = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsqueeze = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SQZMOM_Lookback(bbperiod, nbdev, kcperiod, factorwide, factornormal, factornarrow)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmomentum.data)[i] = NaN
+                    memset(<int*>outsqueeze.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_SQZMOM( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , bbperiod , nbdev , kcperiod , factorwide , factornormal , factornarrow , &outbegidx , &outnbelement , <double *>(outmomentum.data)+(lookback if lookback > 0 else 0) , <int *>(outsqueeze.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_SQZMOM_Lookback(bbperiod, nbdev, kcperiod, factorwide, factornormal, factornarrow)
+            endidx = <int>length - begidx - 1
+            outmomentum = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outsqueeze = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outmomentum.data)[i] = NaN
+                    memset(<int*>outsqueeze.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_SQZMOM( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , bbperiod , nbdev , kcperiod , factorwide , factornormal , factornarrow , &outbegidx , &outnbelement , <double *>(outmomentum.data)+(lookback if lookback > 0 else 0) , <int *>(outsqueeze.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SQZMOM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SQZMOM", retCode)
     return outmomentum , outsqueeze 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9164,7 +12422,7 @@ def SSF( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9174,20 +12432,35 @@ def SSF( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SSF_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SSF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SSF_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SSF( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SSF_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SSF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SSF", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SSF", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9207,7 +12480,7 @@ def STC( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9217,20 +12490,35 @@ def STC( np.ndarray real not None , int fastperiod=-2**31 , int slowperiod=-2**3
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_STC_Lookback( fastperiod , slowperiod , cycleperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_STC( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , cycleperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_STC_Lookback(fastperiod, slowperiod, cycleperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_STC( 0 , endidx , <double *>(real.data) , fastperiod , slowperiod , cycleperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_STC_Lookback(fastperiod, slowperiod, cycleperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_STC( 0 , endidx , <double *>(real.data)+begidx , fastperiod , slowperiod , cycleperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_STC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_STC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9249,7 +12537,7 @@ def STDDEV( np.ndarray real not None , int timeperiod=-2**31 , double nbdev=-4e3
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9259,20 +12547,35 @@ def STDDEV( np.ndarray real not None , int timeperiod=-2**31 , double nbdev=-4e3
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_STDDEV_Lookback( timeperiod , nbdev )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_STDDEV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_STDDEV_Lookback(timeperiod, nbdev)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_STDDEV( 0 , endidx , <double *>(real.data) , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_STDDEV_Lookback(timeperiod, nbdev)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_STDDEV( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_STDDEV", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_STDDEV", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9295,7 +12598,7 @@ def STOCH( np.ndarray high not None , np.ndarray low not None , np.ndarray close
         slowd
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9308,21 +12611,41 @@ def STOCH( np.ndarray high not None , np.ndarray low not None , np.ndarray close
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_STOCH_Lookback( fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype )
-        outslowk = make_double_array(length, lookback)
-        outslowd = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_STOCH( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outslowk.data)+lookback , <double *>(outslowd.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outslowk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outslowd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_STOCH_Lookback(fastk_period, slowk_period, slowk_matype, slowd_period, slowd_matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outslowk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outslowd.data)[i] = NaN
+                retCode = lib.TA_STOCH( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outslowk.data)+(lookback if lookback > 0 else 0) , <double *>(outslowd.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_STOCH_Lookback(fastk_period, slowk_period, slowk_matype, slowd_period, slowd_matype)
+            endidx = <int>length - begidx - 1
+            outslowk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outslowd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outslowk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outslowd.data)[i] = NaN
+                retCode = lib.TA_STOCH( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , slowk_period , slowk_matype , slowd_period , slowd_matype , &outbegidx , &outnbelement , <double *>(outslowk.data)+(lookback if lookback > 0 else 0) , <double *>(outslowd.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_STOCH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_STOCH", retCode)
     return outslowk , outslowd 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9343,7 +12666,7 @@ def STOCHF( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         fastd
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9356,21 +12679,41 @@ def STOCHF( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_STOCHF_Lookback( fastk_period , fastd_period , fastd_matype )
-        outfastk = make_double_array(length, lookback)
-        outfastd = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_STOCHF( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+lookback , <double *>(outfastd.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outfastk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfastd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_STOCHF_Lookback(fastk_period, fastd_period, fastd_matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastd.data)[i] = NaN
+                retCode = lib.TA_STOCHF( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+(lookback if lookback > 0 else 0) , <double *>(outfastd.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_STOCHF_Lookback(fastk_period, fastd_period, fastd_matype)
+            endidx = <int>length - begidx - 1
+            outfastk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfastd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastd.data)[i] = NaN
+                retCode = lib.TA_STOCHF( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+(lookback if lookback > 0 else 0) , <double *>(outfastd.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_STOCHF", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_STOCHF", retCode)
     return outfastk , outfastd 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9392,7 +12735,7 @@ def STOCHRSI( np.ndarray real not None , int timeperiod=-2**31 , int fastk_perio
         fastd
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9403,21 +12746,41 @@ def STOCHRSI( np.ndarray real not None , int timeperiod=-2**31 , int fastk_perio
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_STOCHRSI_Lookback( timeperiod , fastk_period , fastd_period , fastd_matype )
-        outfastk = make_double_array(length, lookback)
-        outfastd = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_STOCHRSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+lookback , <double *>(outfastd.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outfastk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfastd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_STOCHRSI_Lookback(timeperiod, fastk_period, fastd_period, fastd_matype)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastd.data)[i] = NaN
+                retCode = lib.TA_STOCHRSI( 0 , endidx , <double *>(real.data) , timeperiod , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+(lookback if lookback > 0 else 0) , <double *>(outfastd.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_STOCHRSI_Lookback(timeperiod, fastk_period, fastd_period, fastd_matype)
+            endidx = <int>length - begidx - 1
+            outfastk = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outfastd = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastk.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outfastd.data)[i] = NaN
+                retCode = lib.TA_STOCHRSI( 0 , endidx , <double *>(real.data)+begidx , timeperiod , fastk_period , fastd_period , fastd_matype , &outbegidx , &outnbelement , <double *>(outfastk.data)+(lookback if lookback > 0 else 0) , <double *>(outfastd.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_STOCHRSI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_STOCHRSI", retCode)
     return outfastk , outfastd 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9434,7 +12797,7 @@ def SUB( np.ndarray real0 not None , np.ndarray real1 not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9445,20 +12808,35 @@ def SUB( np.ndarray real0 not None , np.ndarray real1 not None ):
     length = check_length2(real0, real1)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SUB_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SUB( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real0.data))[0] == (<double*>(real0.data))[0] and (<double*>(real1.data))[0] == (<double*>(real1.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SUB_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SUB( 0 , endidx , <double *>(real0.data) , <double *>(real1.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real0.data), <double*>(real1.data))
+                lookback = begidx + lib.TA_SUB_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SUB( 0 , endidx , <double *>(real0.data)+begidx , <double *>(real1.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SUB", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SUB", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9476,7 +12854,7 @@ def SUM( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9486,20 +12864,35 @@ def SUM( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SUM_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SUM( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SUM_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SUM( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SUM_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SUM( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SUM", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SUM", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9519,7 +12912,7 @@ def SUPERTREND( np.ndarray high not None , np.ndarray low not None , np.ndarray 
         trend
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9532,21 +12925,39 @@ def SUPERTREND( np.ndarray high not None , np.ndarray low not None , np.ndarray 
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SUPERTREND_Lookback( timeperiod , multiplier )
-        outsupertrend = make_double_array(length, lookback)
-        outtrend = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SUPERTREND( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outsupertrend.data)+lookback , <int *>(outtrend.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outsupertrend = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrend = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SUPERTREND_Lookback(timeperiod, multiplier)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsupertrend.data)[i] = NaN
+                    memset(<int*>outtrend.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_SUPERTREND( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outsupertrend.data)+(lookback if lookback > 0 else 0) , <int *>(outtrend.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_SUPERTREND_Lookback(timeperiod, multiplier)
+            endidx = <int>length - begidx - 1
+            outsupertrend = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrend = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outsupertrend.data)[i] = NaN
+                    memset(<int*>outtrend.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_SUPERTREND( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , multiplier , &outbegidx , &outnbelement , <double *>(outsupertrend.data)+(lookback if lookback > 0 else 0) , <int *>(outtrend.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SUPERTREND", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SUPERTREND", retCode)
     return outsupertrend , outtrend 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9564,7 +12975,7 @@ def SWAK_2PHP( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9574,20 +12985,35 @@ def SWAK_2PHP( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SWAK_2PHP_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SWAK_2PHP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SWAK_2PHP_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_2PHP( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SWAK_2PHP_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_2PHP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SWAK_2PHP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SWAK_2PHP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9606,7 +13032,7 @@ def SWAK_BP( np.ndarray real not None , int timeperiod=-2**31 , double delta=0.1
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9616,20 +13042,35 @@ def SWAK_BP( np.ndarray real not None , int timeperiod=-2**31 , double delta=0.1
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SWAK_BP_Lookback( timeperiod , delta )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SWAK_BP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , delta , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SWAK_BP_Lookback(timeperiod, delta)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_BP( 0 , endidx , <double *>(real.data) , timeperiod , delta , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SWAK_BP_Lookback(timeperiod, delta)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_BP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , delta , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SWAK_BP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SWAK_BP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9647,7 +13088,7 @@ def SWAK_BUTTER( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9657,20 +13098,35 @@ def SWAK_BUTTER( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SWAK_BUTTER_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SWAK_BUTTER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SWAK_BUTTER_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_BUTTER( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SWAK_BUTTER_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_BUTTER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SWAK_BUTTER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SWAK_BUTTER", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9688,7 +13144,7 @@ def SWAK_GAUSS( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9698,20 +13154,35 @@ def SWAK_GAUSS( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SWAK_GAUSS_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SWAK_GAUSS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SWAK_GAUSS_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_GAUSS( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SWAK_GAUSS_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_GAUSS( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SWAK_GAUSS", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SWAK_GAUSS", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9729,7 +13200,7 @@ def SWAK_HP( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9739,20 +13210,35 @@ def SWAK_HP( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_SWAK_HP_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_SWAK_HP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_SWAK_HP_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_HP( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_SWAK_HP_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_SWAK_HP( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_SWAK_HP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_SWAK_HP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9771,7 +13257,7 @@ def T3( np.ndarray real not None , int timeperiod=-2**31 , double vfactor=-4e37 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9781,20 +13267,35 @@ def T3( np.ndarray real not None , int timeperiod=-2**31 , double vfactor=-4e37 
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_T3_Lookback( timeperiod , vfactor )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_T3( 0 , endidx , <double *>(real.data)+begidx , timeperiod , vfactor , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_T3_Lookback(timeperiod, vfactor)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_T3( 0 , endidx , <double *>(real.data) , timeperiod , vfactor , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_T3_Lookback(timeperiod, vfactor)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_T3( 0 , endidx , <double *>(real.data)+begidx , timeperiod , vfactor , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_T3", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_T3", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9810,7 +13311,7 @@ def TAN( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9820,20 +13321,35 @@ def TAN( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TAN_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TAN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TAN_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TAN( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TAN_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TAN( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TAN", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TAN", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9849,7 +13365,7 @@ def TANH( np.ndarray real not None ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9859,20 +13375,35 @@ def TANH( np.ndarray real not None ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TANH_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TANH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TANH_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TANH( 0 , endidx , <double *>(real.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TANH_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TANH( 0 , endidx , <double *>(real.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TANH", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TANH", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9890,7 +13421,7 @@ def TEMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9900,20 +13431,35 @@ def TEMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TEMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TEMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TEMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TEMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TEMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TEMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9929,7 +13475,7 @@ def TRANGE( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9941,20 +13487,35 @@ def TRANGE( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TRANGE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TRANGE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TRANGE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRANGE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_TRANGE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRANGE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TRANGE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TRANGE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -9972,7 +13533,7 @@ def TRIMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -9982,20 +13543,35 @@ def TRIMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TRIMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TRIMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TRIMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRIMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TRIMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRIMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TRIMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TRIMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10013,7 +13589,7 @@ def TRIX( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10023,20 +13599,35 @@ def TRIX( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TRIX_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TRIX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TRIX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRIX( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TRIX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TRIX( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TRIX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TRIX", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10054,7 +13645,7 @@ def TSF( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10064,20 +13655,35 @@ def TSF( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TSF_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TSF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TSF_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TSF( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TSF_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TSF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TSF", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TSF", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10096,7 +13702,7 @@ def TSI( np.ndarray real not None , int firstperiod=-2**31 , int secondperiod=-2
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10106,20 +13712,35 @@ def TSI( np.ndarray real not None , int firstperiod=-2**31 , int secondperiod=-2
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TSI_Lookback( firstperiod , secondperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TSI( 0 , endidx , <double *>(real.data)+begidx , firstperiod , secondperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TSI_Lookback(firstperiod, secondperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TSI( 0 , endidx , <double *>(real.data) , firstperiod , secondperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_TSI_Lookback(firstperiod, secondperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TSI( 0 , endidx , <double *>(real.data)+begidx , firstperiod , secondperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TSI", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TSI", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10135,7 +13756,7 @@ def TYPPRICE( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10147,20 +13768,35 @@ def TYPPRICE( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_TYPPRICE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_TYPPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_TYPPRICE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TYPPRICE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_TYPPRICE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_TYPPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_TYPPRICE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_TYPPRICE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10178,7 +13814,7 @@ def ULCER( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10188,20 +13824,35 @@ def ULCER( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ULCER_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ULCER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ULCER_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULCER( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ULCER_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULCER( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ULCER", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ULCER", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10219,7 +13870,7 @@ def ULCER_ROLL( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10229,20 +13880,35 @@ def ULCER_ROLL( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ULCER_ROLL_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ULCER_ROLL( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ULCER_ROLL_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULCER_ROLL( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ULCER_ROLL_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULCER_ROLL( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ULCER_ROLL", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ULCER_ROLL", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10262,7 +13928,7 @@ def ULTOSC( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10274,20 +13940,35 @@ def ULTOSC( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ULTOSC_Lookback( timeperiod1 , timeperiod2 , timeperiod3 )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ULTOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod1 , timeperiod2 , timeperiod3 , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ULTOSC_Lookback(timeperiod1, timeperiod2, timeperiod3)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULTOSC( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod1 , timeperiod2 , timeperiod3 , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_ULTOSC_Lookback(timeperiod1, timeperiod2, timeperiod3)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ULTOSC( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod1 , timeperiod2 , timeperiod3 , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ULTOSC", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ULTOSC", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10306,7 +13987,7 @@ def VAR( np.ndarray real not None , int timeperiod=-2**31 , double nbdev=-4e37 )
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10316,20 +13997,35 @@ def VAR( np.ndarray real not None , int timeperiod=-2**31 , double nbdev=-4e37 )
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VAR_Lookback( timeperiod , nbdev )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VAR( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VAR_Lookback(timeperiod, nbdev)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VAR( 0 , endidx , <double *>(real.data) , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_VAR_Lookback(timeperiod, nbdev)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VAR( 0 , endidx , <double *>(real.data)+begidx , timeperiod , nbdev , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VAR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VAR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10347,7 +14043,7 @@ def VHF( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10357,20 +14053,35 @@ def VHF( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VHF_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VHF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VHF_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VHF( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_VHF_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VHF( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VHF", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VHF", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10389,7 +14100,7 @@ def VIDYA( np.ndarray real not None , int timeperiod=-2**31 , int cmoperiod=-2**
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10399,20 +14110,35 @@ def VIDYA( np.ndarray real not None , int timeperiod=-2**31 , int cmoperiod=-2**
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VIDYA_Lookback( timeperiod , cmoperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VIDYA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , cmoperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VIDYA_Lookback(timeperiod, cmoperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VIDYA( 0 , endidx , <double *>(real.data) , timeperiod , cmoperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_VIDYA_Lookback(timeperiod, cmoperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VIDYA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , cmoperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VIDYA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VIDYA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10431,7 +14157,7 @@ def VORTEX( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
         minusvi
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10444,21 +14170,41 @@ def VORTEX( np.ndarray high not None , np.ndarray low not None , np.ndarray clos
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VORTEX_Lookback( timeperiod )
-        outplusvi = make_double_array(length, lookback)
-        outminusvi = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VORTEX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outplusvi.data)+lookback , <double *>(outminusvi.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outplusvi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outminusvi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VORTEX_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outplusvi.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outminusvi.data)[i] = NaN
+                retCode = lib.TA_VORTEX( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outplusvi.data)+(lookback if lookback > 0 else 0) , <double *>(outminusvi.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_VORTEX_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outplusvi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outminusvi = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outplusvi.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outminusvi.data)[i] = NaN
+                retCode = lib.TA_VORTEX( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outplusvi.data)+(lookback if lookback > 0 else 0) , <double *>(outminusvi.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VORTEX", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VORTEX", retCode)
     return outplusvi , outminusvi 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10474,7 +14220,7 @@ def VWAP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10487,20 +14233,35 @@ def VWAP( np.ndarray high not None , np.ndarray low not None , np.ndarray close 
     length = check_length4(high, low, close, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VWAP_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VWAP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VWAP_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VWAP( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , <double *>(volume.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx4(length, <double*>(high.data), <double*>(low.data), <double*>(close.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_VWAP_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VWAP( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , <double *>(volume.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VWAP", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VWAP", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10519,7 +14280,7 @@ def VWMA( np.ndarray real not None , np.ndarray volume not None , int timeperiod
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10530,20 +14291,35 @@ def VWMA( np.ndarray real not None , np.ndarray volume not None , int timeperiod
     length = check_length2(real, volume)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(real.data), <double*>(volume.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_VWMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_VWMA( 0 , endidx , <double *>(real.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0] and (<double*>(volume.data))[0] == (<double*>(volume.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_VWMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VWMA( 0 , endidx , <double *>(real.data) , <double *>(volume.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(real.data), <double*>(volume.data))
+                lookback = begidx + lib.TA_VWMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_VWMA( 0 , endidx , <double *>(real.data)+begidx , <double *>(volume.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_VWMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_VWMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10559,7 +14335,7 @@ def WAD( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10571,20 +14347,35 @@ def WAD( np.ndarray high not None , np.ndarray low not None , np.ndarray close n
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_WAD_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_WAD( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_WAD_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WAD( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_WAD_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WAD( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_WAD", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_WAD", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10605,7 +14396,7 @@ def WAVETREND( np.ndarray high not None , np.ndarray low not None , np.ndarray c
         wt2
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10618,21 +14409,41 @@ def WAVETREND( np.ndarray high not None , np.ndarray low not None , np.ndarray c
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0), make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_WAVETREND_Lookback( channelperiod , averageperiod , signalperiod )
-        outwt1 = make_double_array(length, lookback)
-        outwt2 = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_WAVETREND( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , channelperiod , averageperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outwt1.data)+lookback , <double *>(outwt2.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outwt1 = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outwt2 = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_WAVETREND_Lookback(channelperiod, averageperiod, signalperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outwt1.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outwt2.data)[i] = NaN
+                retCode = lib.TA_WAVETREND( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , channelperiod , averageperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outwt1.data)+(lookback if lookback > 0 else 0) , <double *>(outwt2.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_WAVETREND_Lookback(channelperiod, averageperiod, signalperiod)
+            endidx = <int>length - begidx - 1
+            outwt1 = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outwt2 = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outwt1.data)[i] = NaN
+                    for i from 0 <= i < n_fill:
+                        (<double*>outwt2.data)[i] = NaN
+                retCode = lib.TA_WAVETREND( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , channelperiod , averageperiod , signalperiod , &outbegidx , &outnbelement , <double *>(outwt1.data)+(lookback if lookback > 0 else 0) , <double *>(outwt2.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_WAVETREND", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_WAVETREND", retCode)
     return outwt1 , outwt2 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10648,7 +14459,7 @@ def WCLPRICE( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10660,20 +14471,35 @@ def WCLPRICE( np.ndarray high not None , np.ndarray low not None , np.ndarray cl
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_WCLPRICE_Lookback( )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_WCLPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_WCLPRICE_Lookback()
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WCLPRICE( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_WCLPRICE_Lookback()
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WCLPRICE( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_WCLPRICE", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_WCLPRICE", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10691,7 +14517,7 @@ def WILLR( np.ndarray high not None , np.ndarray low not None , np.ndarray close
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10703,20 +14529,35 @@ def WILLR( np.ndarray high not None , np.ndarray low not None , np.ndarray close
     length = check_length3(high, low, close)
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_WILLR_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_WILLR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0] and (<double*>(close.data))[0] == (<double*>(close.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_WILLR_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WILLR( 0 , endidx , <double *>(high.data) , <double *>(low.data) , <double *>(close.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx3(length, <double*>(high.data), <double*>(low.data), <double*>(close.data))
+                lookback = begidx + lib.TA_WILLR_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WILLR( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , <double *>(close.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_WILLR", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_WILLR", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10734,7 +14575,7 @@ def WMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10744,20 +14585,35 @@ def WMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_WMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_WMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_WMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_WMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_WMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_WMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_WMA", retCode)
     return outreal 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10778,7 +14634,7 @@ def ZIGZAG( np.ndarray high not None , np.ndarray low not None , double sensitiv
         pivotidx
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10791,26 +14647,48 @@ def ZIGZAG( np.ndarray high not None , np.ndarray low not None , double sensitiv
     length = check_length2(high, low)
     if length == 0:
         return make_double_array(0, 0), make_int_array(0, 0), make_int_array(0, 0)
-    with nogil:
-        begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ZIGZAG_Lookback( sensitivity , mintrendlength )
-        outzigzag = make_double_array(length, lookback)
-        outtrend = make_int_array(length, lookback)
-        outpivotidx = make_int_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ZIGZAG( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , sensitivity , mintrendlength , &outbegidx , &outnbelement , <double *>(outzigzag.data)+lookback , <int *>(outtrend.data)+lookback , <int *>(outpivotidx.data)+lookback )
+        if (<double*>(high.data))[0] == (<double*>(high.data))[0] and (<double*>(low.data))[0] == (<double*>(low.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outzigzag = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrend = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outpivotidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ZIGZAG_Lookback(sensitivity, mintrendlength)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outzigzag.data)[i] = NaN
+                    memset(<int*>outtrend.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outpivotidx.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_ZIGZAG( 0 , endidx , <double *>(high.data) , <double *>(low.data) , sensitivity , mintrendlength , &outbegidx , &outnbelement , <double *>(outzigzag.data)+(lookback if lookback > 0 else 0) , <int *>(outtrend.data)+(lookback if lookback > 0 else 0) , <int *>(outpivotidx.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx2(length, <double*>(high.data), <double*>(low.data))
+                lookback = begidx + lib.TA_ZIGZAG_Lookback(sensitivity, mintrendlength)
+            endidx = <int>length - begidx - 1
+            outzigzag = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            outtrend = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            outpivotidx = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outzigzag.data)[i] = NaN
+                    memset(<int*>outtrend.data, 0, <size_t>n_fill * sizeof(int))
+                    memset(<int*>outpivotidx.data, 0, <size_t>n_fill * sizeof(int))
+                retCode = lib.TA_ZIGZAG( 0 , endidx , <double *>(high.data)+begidx , <double *>(low.data)+begidx , sensitivity , mintrendlength , &outbegidx , &outnbelement , <double *>(outzigzag.data)+(lookback if lookback > 0 else 0) , <int *>(outtrend.data)+(lookback if lookback > 0 else 0) , <int *>(outpivotidx.data)+(lookback if lookback > 0 else 0) )
     finally:
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ZIGZAG", retCode)
+    if begidx:
+        outpivotidx_data = <int*>outpivotidx.data
         with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ZIGZAG", retCode)
-    outpivotidx_data = <int*>outpivotidx.data
-    with nogil:
-        for i from lookback <= i < length:
-            outpivotidx_data[i] += begidx
+            for i from lookback <= i < length:
+                outpivotidx_data[i] += begidx
     return outzigzag , outtrend , outpivotidx 
 
 @wraparound(False)  # turn off relative indexing from end of lists
@@ -10828,7 +14706,7 @@ def ZLEMA( np.ndarray real not None , int timeperiod=-2**31 ):
         real
     """
     cdef:
-        np.npy_intp length
+        np.npy_intp length, n_fill
         int begidx, endidx, lookback
         TA_RetCode retCode
         int outbegidx
@@ -10838,20 +14716,35 @@ def ZLEMA( np.ndarray real not None , int timeperiod=-2**31 ):
     length = real.shape[0]
     if length == 0:
         return make_double_array(0, 0)
-    with nogil:
-        begidx = check_begidx1(length, <double*>(real.data))
-    endidx = <int>length - begidx - 1
     _ta_acquire_read()
     try:
-        with nogil:
-            lookback = begidx + lib.TA_ZLEMA_Lookback( timeperiod )
-        outreal = make_double_array(length, lookback)
-        with nogil:
-            retCode = lib.TA_ZLEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+lookback )
+        if (<double*>(real.data))[0] == (<double*>(real.data))[0]:
+            begidx = 0
+            endidx = <int>length - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                lookback = lib.TA_ZLEMA_Lookback(timeperiod)
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ZLEMA( 0 , endidx , <double *>(real.data) , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
+        else:
+            with nogil:
+                begidx = check_begidx1(length, <double*>(real.data))
+                lookback = begidx + lib.TA_ZLEMA_Lookback(timeperiod)
+            endidx = <int>length - begidx - 1
+            outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
+            with nogil:
+                if lookback > 0:
+                    n_fill = lookback if lookback < length else length
+                    for i from 0 <= i < n_fill:
+                        (<double*>outreal.data)[i] = NaN
+                retCode = lib.TA_ZLEMA( 0 , endidx , <double *>(real.data)+begidx , timeperiod , &outbegidx , &outnbelement , <double *>(outreal.data)+(lookback if lookback > 0 else 0) )
     finally:
-        with nogil:
-            _ta_end_read()
-    _ta_check_success("TA_ZLEMA", retCode)
+        _ta_end_read()
+    if retCode != 0:
+        _ta_check_success("TA_ZLEMA", retCode)
     return outreal 
 
 __TA_FUNCTION_NAMES__ = ["AC","ACCBANDS","ACOS","AD","ADD","ADOSC","ADR","ADX","ADXR","ALLIGATOR","ALMA","AO","APO","AROON","AROONOSC","ASI","ASIN","ATAN","ATR","AVGDEV","AVGPRICE","BBANDS","BBW","BETA","BOP","CCI","CDL2CROWS","CDL3BLACKCROWS","CDL3INSIDE","CDL3LINESTRIKE","CDL3OUTSIDE","CDL3STARSINSOUTH","CDL3WHITESOLDIERS","CDLABANDONEDBABY","CDLADVANCEBLOCK","CDLBELTHOLD","CDLBREAKAWAY","CDLCLOSINGMARUBOZU","CDLCONCEALBABYSWALL","CDLCOUNTERATTACK","CDLDARKCLOUDCOVER","CDLDOJI","CDLDOJISTAR","CDLDRAGONFLYDOJI","CDLENGULFING","CDLEVENINGDOJISTAR","CDLEVENINGSTAR","CDLGAPSIDESIDEWHITE","CDLGRAVESTONEDOJI","CDLHAMMER","CDLHANGINGMAN","CDLHARAMI","CDLHARAMICROSS","CDLHIGHWAVE","CDLHIKKAKE","CDLHIKKAKEMOD","CDLHOMINGPIGEON","CDLIDENTICAL3CROWS","CDLINNECK","CDLINVERTEDHAMMER","CDLKICKING","CDLKICKINGBYLENGTH","CDLLADDERBOTTOM","CDLLONGLEGGEDDOJI","CDLLONGLINE","CDLMARUBOZU","CDLMATCHINGLOW","CDLMATHOLD","CDLMORNINGDOJISTAR","CDLMORNINGSTAR","CDLONNECK","CDLPIERCING","CDLRICKSHAWMAN","CDLRISEFALL3METHODS","CDLSEPARATINGLINES","CDLSHOOTINGSTAR","CDLSHORTLINE","CDLSPINNINGTOP","CDLSTALLEDPATTERN","CDLSTICKSANDWICH","CDLTAKURI","CDLTASUKIGAP","CDLTHRUSTING","CDLTRISTAR","CDLUNIQUE3RIVER","CDLUPSIDEGAP2CROWS","CDLXSIDEGAP3METHODS","CE","CEIL","CG","CHOP","CHOPTR","CKSP","CMF","CMO","CMOU","COPPOCK","CORREL","COS","COSH","CPR","CRSI","CTI","CUMSUM","CVI","DEMA","DIV","DONCHIAN","DOSC","DPO","DX","EFI","EMA","EMV","ER","ERI","EXP","FISHER","FLOOR","FOSC","FRACTAL","FRAMA","GATOR","HA","HMA","HT_DCPERIOD","HT_DCPHASE","HT_PHASOR","HT_SINE","HT_TRENDLINE","HT_TRENDMODE","IBS","ICHIMOKU","IMI","KAMA","KC","KDJ","KST","KSTEXT","KURTOSIS","KVO","LINEARREG","LINEARREG_ANGLE","LINEARREG_INTERCEPT","LINEARREG_SLOPE","LN","LOG10","MA","MACD","MACDEXT","MACDFIX","MACDV","MAENV","MAMA","MARKETFI","MASSI","MAVP","MAX","MAXINDEX","MCGD","MEDIAN","MEDPRICE","MFI","MIDPOINT","MIDPRICE","MIN","MININDEX","MINMAX","MINMAXINDEX","MINUS_DI","MINUS_DM","MOM","MULT","NATR","NVI","OBV","PERCENTB","PERCENTILE","PERCENTRANK","PLUS_DI","PLUS_DM","PPO","PSO","PSY","PVI","PVO","PVT","QSTICK","RMA","ROC","ROCP","ROCR","ROCR100","ROGERSSATCHELL","RSI","RVI","RVIR","RVOL","SAR","SAREXT","SHARPE","SI","SIN","SINH","SKEW","SMA","SMI","SORTINO","SQRT","SQZMOM","SSF","STC","STDDEV","STOCH","STOCHF","STOCHRSI","SUB","SUM","SUPERTREND","SWAK_2PHP","SWAK_BP","SWAK_BUTTER","SWAK_GAUSS","SWAK_HP","T3","TAN","TANH","TEMA","TRANGE","TRIMA","TRIX","TSF","TSI","TYPPRICE","ULCER","ULCER_ROLL","ULTOSC","VAR","VHF","VIDYA","VORTEX","VWAP","VWMA","WAD","WAVETREND","WCLPRICE","WILLR","WMA","ZIGZAG","ZLEMA"]

@@ -470,6 +470,42 @@ def test_ZIGZAG_pivot_index_is_in_the_callers_coordinates():
         assert_array_equal(got[2][pad + lookback:], pivot[lookback:] + pad)
 
 
+def test_batch_hotpath_leading_nans_and_boundaries():
+    rs = np.random.RandomState(11)
+    close = np.cumsum(rs.randn(100)) + 100.0
+    open_ = close + rs.randn(100) * 0.2
+    high = np.maximum(open_, close) + 0.5
+    low = np.minimum(open_, close) - 0.5
+
+    # Leading NaNs, all-NaN, single-element, lookback >= length
+    for lead in (0, 1, 5):
+        pad = np.full(lead, np.nan)
+        s = np.r_[pad, close] if lead else close
+        o = np.r_[pad, open_] if lead else open_
+        h = np.r_[pad, high] if lead else high
+        l = np.r_[pad, low] if lead else low
+        if lead == 0:
+            assert not np.isnan(func.ADD(s, s)[0])
+        else:
+            assert np.isnan(func.ADD(s, s)[0])
+            assert_array_equal(func.SMA(s, timeperiod=10)[lead:],
+                               func.SMA(close, timeperiod=10))
+            doji = func.CDLDOJI(o, h, l, s)
+            assert_array_equal(doji[:lead], 0)
+            assert_array_equal(doji[lead:], func.CDLDOJI(open_, high, low, close))
+            idx_a, idx_b = func.MINMAXINDEX(s, timeperiod=10)
+            assert_array_equal(idx_a[:lead], 0)
+            assert_array_equal(idx_b[:lead], 0)
+
+    assert np.isnan(func.SMA(np.array([np.nan]), timeperiod=1)[0])
+    assert func.CDLDOJI(np.array([np.nan]), np.array([np.nan]),
+                        np.array([np.nan]), np.array([np.nan]))[0] == 0
+    assert np.all(np.isnan(func.SMA(close[:5], timeperiod=30)))
+    assert np.all(func.CDLDOJI(open_[:5], high[:5], low[:5], close[:5]) == 0)
+    with pytest.raises(Exception, match='TA_BAD_PARAM'):
+        func.SMA(close, timeperiod=0)
+
+
 def test_MA_DISABLED_and_DEFAULT():
     a = np.cumsum(np.random.RandomState(3).randn(200)) + 100.0
     assert_array_equal(func.MA(a, 20, talib.MA_Type.DISABLED), a)
