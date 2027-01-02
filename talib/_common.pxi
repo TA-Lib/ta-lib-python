@@ -264,11 +264,13 @@ def _ta_func_unst_id(name):
 def _ta_set_unstable_period(name, period):
     cdef TA_RetCode ret_code
     cdef TA_FuncUnstId id
+    cdef int raw_id
     cdef unsigned int c_period
     unst_id = _ta_func_unst_id(name)
     if unst_id is None:
         return
-    id = unst_id
+    raw_id = unst_id
+    id = <TA_FuncUnstId>raw_id
     c_period = period
     with _TA_WriteLease():
         with nogil:
@@ -278,10 +280,12 @@ def _ta_set_unstable_period(name, period):
 def _ta_get_unstable_period(name):
     cdef unsigned int period
     cdef TA_FuncUnstId id
+    cdef int raw_id
     unst_id = _ta_func_unst_id(name)
     if unst_id is None:
         return 0
-    id = unst_id
+    raw_id = unst_id
+    id = <TA_FuncUnstId>raw_id
     with _TA_ReadLease():
         with nogil:
             period = lib.TA_GetUnstablePeriod(id)

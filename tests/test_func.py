@@ -255,6 +255,14 @@ def test_unstable_period_retired_is_a_warning_and_a_noop(name):
         assert _leading_unset(call()) == before[n], n
 
 
+def test_unstable_period_none():
+    assert talib.get_unstable_period('NONE') == 0
+    talib.set_unstable_period('EMA', 0)
+    with pytest.raises(Exception, match='TA_BAD_PARAM'):
+        talib.set_unstable_period('NONE', 5)
+    assert talib.get_unstable_period('EMA') == 0
+
+
 def test_MIN(series):
     result = func.MIN(series, timeperiod=4)
     i = np.where(~np.isnan(result))[0][0]
