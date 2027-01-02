@@ -187,26 +187,33 @@ cdef np.npy_int check_begidx4(np.npy_intp length, double* a1, double* a2, double
     else:
         return length - 1
 
+from libc.string cimport memset
+
 cdef np.ndarray make_double_array(np.npy_intp length, int lookback):
     cdef:
         np.ndarray outreal
         double* outreal_data
+        np.npy_intp n_fill
     outreal = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)
-    outreal_data = <double*>outreal.data
-    with nogil:
-        for i from 0 <= i < min(lookback, length):
-            outreal_data[i] = NaN
+    if lookback > 0:
+        outreal_data = <double*>outreal.data
+        n_fill = lookback if lookback < length else length
+        with nogil:
+            for i from 0 <= i < n_fill:
+                outreal_data[i] = NaN
     return outreal
 
 cdef np.ndarray make_int_array(np.npy_intp length, int lookback):
     cdef:
         np.ndarray outinteger
         int* outinteger_data
+        np.npy_intp n_fill
     outinteger = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)
-    outinteger_data = <int*>outinteger.data
-    with nogil:
-        for i from 0 <= i < min(lookback, length):
-            outinteger_data[i] = 0
+    if lookback > 0:
+        outinteger_data = <int*>outinteger.data
+        n_fill = lookback if lookback < length else length
+        with nogil:
+            memset(outinteger_data, 0, <size_t>n_fill * sizeof(int))
     return outinteger
 
 """)
@@ -310,7 +317,7 @@ for f in functions:
     print('):')
     print('    """%s"""' % ''.join(docs))
     print('    cdef:')
-    print('        np.npy_intp length')
+    print('        np.npy_intp length, n_fill')
     print('        int begidx, endidx, lookback')
     print('        TA_RetCode retCode')
 
@@ -360,49 +367,118 @@ for f in functions:
     print('    if length == 0:')
     print('        return %s' % ', '.join(empty))
 
-    # check for all input values are non-NaN
-    print('    with nogil:')
-    print('        begidx = check_begidx%s(length, %s)' % (len(inputs), ', '.join('<double*>(%s.data)' % s for s in inputs)))
-
-    print('    endidx = <int>length - begidx - 1')
+    fast_checks = [
+        '(<double*>(%s.data))[0] == (<double*>(%s.data))[0]' % (s, s)
+        for s in inputs
+    ]
     print('    _ta_acquire_read()')
     print('    try:')
-    print('        with nogil:')
-    print('            lookback = begidx + lib.%s_Lookback(' % name, end=' ')
-    opts = [arg for arg in args if 'opt' in arg]
-    for i, opt in enumerate(opts):
-        if i > 0:
-            print(',', end=' ')
-        print(cleanup(opt.split()[-1]), end=' ')
-    print(')')
-
+    print('        if %s:' % ' and '.join(fast_checks))
+    print('            begidx = 0')
+    print('            endidx = <int>length - 1')
     for arg in args:
         var = arg.split()[-1]
-
         if 'out' not in var:
             continue
-
         if var.endswith('[]'):
             var = cleanup(var[:-2])
             if 'double' in arg:
-                print('        %s = make_double_array(length, lookback)' % var)
+                print('            %s = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)' % var)
             elif 'int' in arg:
-                print('        %s = make_int_array(length, lookback)' % var)
+                print('            %s = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)' % var)
             else:
                 assert False, args
 
-    print('        with nogil:')
-    print('            retCode = lib.%s(' % name, end=' ')
+    opts = [arg for arg in args if 'opt' in arg]
+    opt_names = ', '.join(cleanup(opt.split()[-1]) for opt in opts)
 
+    print('            with nogil:')
+    print('                lookback = lib.%s_Lookback(%s)' % (name, opt_names))
+    print('                if lookback > 0:')
+    print('                    n_fill = lookback if lookback < length else length')
+    for arg in args:
+        var = arg.split()[-1]
+        if 'out' not in var:
+            continue
+        if var.endswith('[]'):
+            var = cleanup(var[:-2])
+            if 'double' in arg:
+                print('                    for i from 0 <= i < n_fill:')
+                print('                        (<double*>%s.data)[i] = NaN' % var)
+            elif 'int' in arg:
+                print('                    memset(<int*>%s.data, 0, <size_t>n_fill * sizeof(int))' % var)
+            else:
+                assert False, args
+
+    print('                retCode = lib.%s(' % name, end=' ')
     for i, arg in enumerate(args):
         if i > 0:
             print(',', end=' ')
         var = arg.split()[-1]
-
         if var.endswith('[]'):
             var = cleanup(var[:-2])
             if 'out' in var:
-                data = '(%s.data)+lookback' % var
+                data = '(%s.data)+(lookback if lookback > 0 else 0)' % var
+            else:
+                data = '(%s.data)' % var
+            if 'double' in arg:
+                print('<double *>%s' % data, end=' ')
+            elif 'int' in arg:
+                print('<int *>%s' % data, end=' ')
+            else:
+                assert False, arg
+        elif var.startswith('*'):
+            var = cleanup(var[1:])
+            print('&%s' % var, end=' ')
+        else:
+            cleaned = cleanup(var) if var != 'startIdx' else '0'
+            print(cleaned, end=' ')
+    print(')')
+
+    print('        else:')
+    print('            with nogil:')
+    print('                begidx = check_begidx%s(length, %s)' % (len(inputs), ', '.join('<double*>(%s.data)' % s for s in inputs)))
+    print('                lookback = begidx + lib.%s_Lookback(%s)' % (name, opt_names))
+    print('            endidx = <int>length - begidx - 1')
+    for arg in args:
+        var = arg.split()[-1]
+        if 'out' not in var:
+            continue
+        if var.endswith('[]'):
+            var = cleanup(var[:-2])
+            if 'double' in arg:
+                print('            %s = PyArray_EMPTY(1, &length, np.NPY_DOUBLE, np.NPY_ARRAY_DEFAULT)' % var)
+            elif 'int' in arg:
+                print('            %s = PyArray_EMPTY(1, &length, np.NPY_INT32, np.NPY_ARRAY_DEFAULT)' % var)
+            else:
+                assert False, args
+
+    print('            with nogil:')
+    print('                if lookback > 0:')
+    print('                    n_fill = lookback if lookback < length else length')
+    for arg in args:
+        var = arg.split()[-1]
+        if 'out' not in var:
+            continue
+        if var.endswith('[]'):
+            var = cleanup(var[:-2])
+            if 'double' in arg:
+                print('                    for i from 0 <= i < n_fill:')
+                print('                        (<double*>%s.data)[i] = NaN' % var)
+            elif 'int' in arg:
+                print('                    memset(<int*>%s.data, 0, <size_t>n_fill * sizeof(int))' % var)
+            else:
+                assert False, args
+
+    print('                retCode = lib.%s(' % name, end=' ')
+    for i, arg in enumerate(args):
+        if i > 0:
+            print(',', end=' ')
+        var = arg.split()[-1]
+        if var.endswith('[]'):
+            var = cleanup(var[:-2])
+            if 'out' in var:
+                data = '(%s.data)+(lookback if lookback > 0 else 0)' % var
             else:
                 data = '(%s.data)+begidx' % var
             if 'double' in arg:
@@ -411,20 +487,18 @@ for f in functions:
                 print('<int *>%s' % data, end=' ')
             else:
                 assert False, arg
-
         elif var.startswith('*'):
             var = cleanup(var[1:])
             print('&%s' % var, end=' ')
-
         else:
             cleaned = cleanup(var) if var != 'startIdx' else '0'
             print(cleaned, end=' ')
-
     print(')')
+
     print('    finally:')
-    print('        with nogil:')
-    print('            _ta_end_read()')
-    print('    _ta_check_success("%s", retCode)' % name)
+    print('        _ta_end_read()')
+    print('    if retCode != 0:')
+    print('        _ta_check_success("%s", retCode)' % name)
     # An index output counts from begidx; shift it back to the caller's coordinates.
     for arg in args:
         var = arg.split()[-1]
@@ -435,10 +509,11 @@ for f in functions:
         if (var.endswith('[]') and arg.split()[0] == 'int'
                 and ('INDEX' in name or var[:-2].endswith('Idx'))):
             var = cleanup(var[:-2])
-            print('    %s_data = <int*>%s.data' % (var, var))
-            print('    with nogil:')
-            print('        for i from lookback <= i < length:')
-            print('            %s_data[i] += begidx' % var)
+            print('    if begidx:')
+            print('        %s_data = <int*>%s.data' % (var, var))
+            print('        with nogil:')
+            print('            for i from lookback <= i < length:')
+            print('                %s_data[i] += begidx' % var)
     print('    return ', end='')
     i = 0
     for arg in args:
