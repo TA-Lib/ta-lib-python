@@ -3,6 +3,8 @@ import atexit
 from functools import cache, wraps
 from inspect import signature
 
+import numpy as np
+
 # If polars is available, wrap talib functions so that they support
 # polars.Series input
 try:
@@ -38,75 +40,157 @@ except ImportError as import_error:
 if _pl_Series is not None or _pd_Series is not None:
 
     _signature = cache(signature)
+    _ndarray = np.ndarray
+    _float64 = np.dtype(np.float64)
+    _nan = float('nan')
+    _NON_SERIES = frozenset((int, float, bool, type(None), _ndarray))
 
     def _pandas_values(series):
+        if type(series) is _pd_Series:
+            values = series._values
+            if type(values) is _ndarray:
+                dtype = values.dtype
+                if dtype is _float64:
+                    return values
+                if dtype.kind != 'O':
+                    return values.astype(_float64, copy=False)
+                return series.to_numpy(na_value=_nan).astype(
+                    _float64, copy=False)
+            return series.to_numpy(dtype=_float64, na_value=_nan, copy=False)
         values = series.to_numpy()
         # Object arrays can still contain pd.NA, which float() cannot convert.
         # Leave the zero-copy float64 path alone.
         if values.dtype.kind == 'O':
-            values = series.to_numpy(na_value=float('nan'))
+            values = series.to_numpy(na_value=_nan)
         return values.astype(float, copy=False)
+
+    def _wrap_pd(result, index):
+        if type(result) is tuple:
+            return tuple([_pd_Series(arr, index=index, copy=False)
+                          for arr in result])
+        return _pd_Series(result, index=index, copy=False)
+
+    def _wrap_pl(result):
+        if type(result) is tuple:
+            return tuple([_pl_Series(arr) for arr in result])
+        return _pl_Series(result)
+
+    def _dispatch_slow(func, args, kwds):
+        found_pd = False
+        found_pl = False
+        pos_pd_index = None
+        kw_pd_index = None
+        pd_count = 0
+        has_kw_pd = False
+        has_kw_pl = False
+
+        for a in args:
+            t = type(a)
+            if t in _NON_SERIES:
+                continue
+            if _pd_Series is not None and isinstance(a, _pd_Series):
+                found_pd = True
+                pd_count += 1
+                if pos_pd_index is None:
+                    pos_pd_index = a.index
+            elif _pl_Series is not None and isinstance(a, _pl_Series):
+                found_pl = True
+
+        if kwds:
+            for v in kwds.values():
+                t = type(v)
+                if t in _NON_SERIES:
+                    continue
+                if _pd_Series is not None and isinstance(v, _pd_Series):
+                    has_kw_pd = True
+                    found_pd = True
+                    pd_count += 1
+                    kw_pd_index = v.index
+                elif _pl_Series is not None and isinstance(v, _pl_Series):
+                    has_kw_pl = True
+                    found_pl = True
+
+        if not (found_pd or found_pl):
+            return func(*args, **kwds) if kwds else func(*args)
+
+        if found_pl and found_pd:
+            raise Exception("Cannot mix polars and pandas")
+
+        if found_pl:
+            _args = [a.to_numpy().astype(float, copy=False)
+                     if isinstance(a, _pl_Series) else a for a in args]
+            if has_kw_pl:
+                _kwds = {k: v.to_numpy().astype(float, copy=False)
+                         if isinstance(v, _pl_Series) else v
+                         for k, v in kwds.items()}
+                return _wrap_pl(func(*_args, **_kwds))
+            return _wrap_pl(func(*_args, **kwds) if kwds else func(*_args))
+
+        # Use the first Series in parameter order, even for reversed keywords.
+        if pos_pd_index is not None:
+            index = pos_pd_index
+        elif pd_count == 1:
+            index = kw_pd_index
+        else:
+            bound = _signature(func).bind(*args, **kwds)
+            index = next(arg.index for arg in bound.arguments.values()
+                         if isinstance(arg, _pd_Series))
+
+        _args = [_pandas_values(a) if isinstance(a, _pd_Series) else
+                 a for a in args] if args else args
+        if has_kw_pd:
+            _kwds = {k: _pandas_values(v) if isinstance(v, _pd_Series) else
+                     v for k, v in kwds.items()}
+            return _wrap_pd(func(*_args, **_kwds), index)
+        return _wrap_pd(func(*_args, **kwds) if kwds else func(*_args), index)
 
     def _wrapper(func):
         @wraps(func)
         def wrapper(*args, **kwds):
-
-            if _pl_Series is not None:
-                use_pl = any(isinstance(arg, _pl_Series) for arg in args) or \
-                         any(isinstance(v, _pl_Series) for v in kwds.values())
-            else:
-                use_pl = False
-
-            if _pd_Series is not None:
-                use_pd = any(isinstance(arg, _pd_Series) for arg in args) or \
-                         any(isinstance(v, _pd_Series) for v in kwds.values())
-            else:
-                use_pd = False
-
-            if use_pl and use_pd:
-                raise Exception("Cannot mix polars and pandas")
-
-            # Use float64 values if polars or pandas, else use values as passed
-            if use_pl:
-                _args = [arg.to_numpy().astype(float, copy=False) if isinstance(arg, _pl_Series) else
-                         arg for arg in args]
-                _kwds = {k: v.to_numpy().astype(float, copy=False) if isinstance(v, _pl_Series) else
-                            v for k, v in kwds.items()}
-
-            elif use_pd:
-                # Use the first Series in parameter order, even for reversed keywords.
-                index = next((arg.index for arg in args if isinstance(arg, _pd_Series)), None)
-                if index is None:
-                    bound = _signature(func).bind(*args, **kwds)
-                    index = next(arg.index for arg in bound.arguments.values()
-                                 if isinstance(arg, _pd_Series))
-
-                _args = [_pandas_values(arg) if isinstance(arg, _pd_Series) else
-                         arg for arg in args]
-                _kwds = {k: _pandas_values(v) if isinstance(v, _pd_Series) else
-                            v for k, v in kwds.items()}
-
-            else:
-                _args = args
-                _kwds = kwds
-
-            result = func(*_args, **_kwds)
-
-            # Series was passed in, Series gets out
-            if use_pl:
-                if isinstance(result, tuple):
-                    return tuple(_pl_Series(arr) for arr in result)
-                else:
-                    return _pl_Series(result)
-
-            elif use_pd:
-                if isinstance(result, tuple):
-                    return tuple(_pd_Series(arr, index=index) for arr in result)
-                else:
-                    return _pd_Series(result, index=index)
-
-            else:
-                return result
+            n = len(args)
+            if n == 1:
+                arg0 = args[0]
+                t0 = type(arg0)
+                if t0 is _ndarray:
+                    if not kwds:
+                        return func(arg0)
+                    for v in kwds.values():
+                        if type(v) not in _NON_SERIES:
+                            return _dispatch_slow(func, args, kwds)
+                    return func(arg0, **kwds)
+                if t0 is _pd_Series:
+                    index = arg0.index
+                    if not kwds:
+                        return _wrap_pd(func(_pandas_values(arg0)), index)
+                    for v in kwds.values():
+                        if type(v) not in _NON_SERIES:
+                            return _dispatch_slow(func, args, kwds)
+                    return _wrap_pd(func(_pandas_values(arg0), **kwds), index)
+                if t0 is _pl_Series:
+                    arr0 = arg0.to_numpy().astype(float, copy=False)
+                    if not kwds:
+                        return _wrap_pl(func(arr0))
+                    for v in kwds.values():
+                        if type(v) not in _NON_SERIES:
+                            return _dispatch_slow(func, args, kwds)
+                    return _wrap_pl(func(arr0, **kwds))
+            elif n > 1 and not kwds:
+                a0 = args[0]
+                if type(a0) is _ndarray:
+                    t1 = type(args[1])
+                    if t1 is _ndarray or t1 is int or t1 is float:
+                        if n == 2:
+                            return func(a0, args[1])
+                        t2 = type(args[2])
+                        if t2 is _ndarray or t2 is int or t2 is float:
+                            if n == 3:
+                                return func(a0, args[1], args[2])
+                            t3 = type(args[3])
+                            if n == 4 and (
+                                t3 is _ndarray or t3 is int or t3 is float
+                            ):
+                                return func(a0, args[1], args[2], args[3])
+            return _dispatch_slow(func, args, kwds)
 
         return wrapper
 else:

@@ -1,6 +1,7 @@
 import numpy as np
 from numpy.testing import assert_array_equal
 import pandas as pd
+import pytest
 
 import talib
 from talib import stream
@@ -95,3 +96,77 @@ def test_stream_MAVP():
     assert_array_equal(filled.values, talib.MAVP(a, b, minperiod=2, maxperiod=4).values)
     assert_array_equal(filled.index, range(10, 20))
     assert handle.value == filled.iloc[-1]
+
+
+def test_wrapper_dispatch_edge_cases():
+    arr = np.linspace(10.0, 20.0, 12, dtype=np.float64)
+    idx_a = pd.RangeIndex(100, 112)
+    idx_b = pd.RangeIndex(200, 212)
+    s_a = pd.Series(arr, index=idx_a)
+    s_b = pd.Series(arr * 2.0, index=idx_b)
+
+    # Single Series keyword call preserves index and signature metadata
+    res_kw = talib.SMA(real=s_a, timeperiod=3)
+    pd.testing.assert_series_equal(res_kw, talib.SMA(s_a, timeperiod=3))
+    assert res_kw.index.equals(idx_a)
+
+    # Reversed multi-Series keywords pick the first Series in parameter order
+    expected_mavp = talib.MAVP(s_a, s_b, minperiod=2, maxperiod=4)
+    pd.testing.assert_series_equal(
+        talib.MAVP(periods=s_b, real=s_a, minperiod=2, maxperiod=4),
+        expected_mavp,
+    )
+    pd.testing.assert_series_equal(
+        talib.MAVP(s_a, periods=s_b, minperiod=2, maxperiod=4),
+        expected_mavp,
+    )
+
+    # Mixed ndarray and Series (positional and keyword)
+    res_mix_pos = talib.ADD(s_a, arr)
+    assert isinstance(res_mix_pos, pd.Series)
+    assert res_mix_pos.index.equals(idx_a)
+    res_mix_kw = talib.ADD(real0=arr, real1=s_b)
+    assert isinstance(res_mix_kw, pd.Series)
+    assert res_mix_kw.index.equals(idx_b)
+
+    # Non-native byteorder, strided slice, nullable Float64/Int64, empty Series
+    swapped = pd.Series(arr.astype('>f8' if np.little_endian else '<f8'),
+                        index=idx_a)
+    pd.testing.assert_series_equal(
+        talib.SMA(swapped, timeperiod=3), talib.SMA(s_a, timeperiod=3))
+
+    full = np.zeros(24, dtype=np.float64)
+    full[::2] = arr
+    strided = pd.Series(full, index=range(24))[::2]
+    strided.index = idx_a
+    pd.testing.assert_series_equal(
+        talib.SMA(strided, timeperiod=3), talib.SMA(s_a, timeperiod=3))
+
+    flt = pd.Series([pd.NA, 10.0, 11.0, 12.0, 13.0, 14.0],
+                    index=range(6), dtype="Float64")
+    res_flt = talib.SMA(flt, timeperiod=2)
+    assert_array_equal(res_flt.to_numpy(),
+                       talib.SMA(np.array([np.nan, 10., 11., 12., 13., 14.]),
+                                 timeperiod=2))
+    assert res_flt.index.equals(flt.index)
+
+    empty_s = pd.Series([], dtype=np.float64, index=pd.Index([], dtype=int))
+    res_empty = talib.SMA(empty_s, timeperiod=3)
+    assert isinstance(res_empty, pd.Series)
+    assert len(res_empty) == 0
+    assert res_empty.index.equals(empty_s.index)
+
+    # Subclass of pd.Series still works
+    class CustomSeries(pd.Series):
+        pass
+
+    sub = CustomSeries(arr, index=idx_a)
+    pd.testing.assert_series_equal(
+        talib.SMA(sub, timeperiod=3), talib.SMA(s_a, timeperiod=3))
+
+    # Passing pandas together with polars fails
+    pl = pytest.importorskip('polars')
+    with pytest.raises(Exception, match='Cannot mix polars and pandas'):
+        talib.ADD(s_a, pl.Series(arr))
+    with pytest.raises(Exception, match='Cannot mix polars and pandas'):
+        talib.MAVP(s_a, periods=pl.Series(arr), minperiod=2, maxperiod=4)
